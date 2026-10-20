@@ -1,0 +1,58 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../shared/models/loyalty.dart';
+import '../../shared/repositories/merchant_repository.dart';
+import '../auth/session_controller.dart';
+
+MerchantRepository merchantRepo(Ref ref) {
+  final r = ref.watch(merchantRepositoryProvider);
+  if (r == null) throw StateError('Merchant context missing');
+  return r;
+}
+
+final merchantDashboardProvider = FutureProvider<Map<String, dynamic>>((ref) => merchantRepo(ref).dashboard());
+final merchantTransactionsProvider = FutureProvider<TransactionsPage>((ref) => merchantRepo(ref).transactions());
+final merchantStaffProvider = FutureProvider<List<Map<String, dynamic>>>((ref) => merchantRepo(ref).staff());
+final merchantStampTemplatesProvider = FutureProvider<List<Map<String, dynamic>>>((ref) => merchantRepo(ref).stampCardTemplates());
+final merchantVouchersProvider = FutureProvider<List<Map<String, dynamic>>>((ref) => merchantRepo(ref).vouchers());
+final merchantSettingsProvider = FutureProvider<Map<String, dynamic>>((ref) => merchantRepo(ref).settings());
+final merchantClaimablesProvider = FutureProvider.family<Claimables, int>((ref, customerId) => merchantRepo(ref).claimables(customerId));
+final merchantCustomerStampsProvider = FutureProvider.family<List<CustomerStampCard>, int>((ref, customerId) => merchantRepo(ref).customerStampCards(customerId));
+final merchantCustomerActivityProvider = FutureProvider.family<Map<String, dynamic>, int>((ref, customerId) => merchantRepo(ref).recentActivity(customerId));
+
+/// Last customers served this session, for quick re-selection at the counter.
+class RecentCustomers extends Notifier<List<PosCustomer>> {
+  @override
+  List<PosCustomer> build() => const [];
+  void push(PosCustomer c) {
+    state = [c, ...state.where((x) => x.id != c.id)].take(8).toList();
+  }
+}
+
+final recentCustomersProvider = NotifierProvider<RecentCustomers, List<PosCustomer>>(RecentCustomers.new);
+
+bool _registered = false;
+void registerMerchantPrivateProviders() {
+  if (_registered) return;
+  _registered = true;
+  privateDataProviders.addAll([
+    merchantDashboardProvider,
+    merchantTransactionsProvider,
+    merchantStaffProvider,
+    merchantStampTemplatesProvider,
+    merchantVouchersProvider,
+    merchantSettingsProvider,
+    merchantClaimablesProvider,
+    merchantCustomerStampsProvider,
+    merchantCustomerActivityProvider,
+    recentCustomersProvider,
+  ]);
+}
+
+void refreshAfterSale(WidgetRef ref, int customerId) {
+  ref.invalidate(merchantTransactionsProvider);
+  ref.invalidate(merchantDashboardProvider);
+  ref.invalidate(merchantClaimablesProvider(customerId));
+  ref.invalidate(merchantCustomerStampsProvider(customerId));
+  ref.invalidate(merchantCustomerActivityProvider(customerId));
+}

@@ -1,0 +1,667 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../../core/config/app_config.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/debouncer.dart';
+import '../../core/utils/format.dart';
+import '../../core/widgets/common.dart';
+import '../../core/widgets/skeleton.dart';
+import '../../core/widgets/states.dart';
+import '../../shared/models/shop.dart';
+import '../../shared/repositories/discovery_repository.dart';
+import '../auth/session_controller.dart';
+import 'discovery_providers.dart';
+import 'discovery_widgets.dart';
+import 'location_controller.dart';
+
+// ── Home ────────────────────────────────────────────────────────────────────
+
+class HomeScreen extends ConsumerWidget {
+  const HomeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final nearby = ref.watch(nearbyShopsProvider);
+    final offers = ref.watch(featuredOffersProvider);
+    final cats = ref.watch(categoriesProvider);
+    final session = ref.watch(sessionProvider).value;
+    final loc = ref.watch(locationProvider);
+    final t = Theme.of(context).textTheme;
+
+    return Scaffold(
+      body: RefreshIndicator(
+        color: AppColors.blue,
+        onRefresh: () async {
+          ref.invalidate(nearbyShopsProvider);
+          ref.invalidate(featuredOffersProvider);
+          ref.invalidate(categoriesProvider);
+          try {
+            await Future.wait([ref.read(nearbyShopsProvider.future), ref.read(featuredOffersProvider.future)]);
+          } catch (_) {}
+        },
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Container(
+                decoration: const BoxDecoration(gradient: AppColors.brandGradient),
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, Space.xxl),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const YanoLogo(height: 26, white: true),
+                            const Spacer(),
+                            _ProfileChip(session: session),
+                          ],
+                        ),
+                        const SizedBox(height: Space.lg),
+                        const LocationBar(light: true),
+                        const SizedBox(height: Space.lg),
+                        SearchField(readOnly: true, onTap: () => context.push('/search')),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SliverToBoxAdapter(child: LocationNudge()),
+            // Categories
+            SliverToBoxAdapter(
+              child: cats.maybeWhen(
+                data: (c) => c.shop.where((x) => x.shops > 0).isEmpty
+                    ? const SizedBox.shrink()
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SectionHeader(title: 'Browse by category'),
+                          CategoryChips(categories: c.shop, selected: null, showAll: false, onSelected: (s) => context.go('/explore?category=${s ?? ''}')),
+                        ],
+                      ),
+                orElse: () => const SizedBox.shrink(),
+              ),
+            ),
+            // Nearby shops
+            SliverToBoxAdapter(
+              child: SectionHeader(
+                title: loc.hasPoint ? 'Nearby shops' : 'Shops on YanoClub',
+                subtitle: loc.hasPoint ? 'Closest first' : 'Set a location to sort by distance',
+                actionLabel: 'See all',
+                onAction: () => context.go('/explore'),
+              ),
+            ),
+            nearby.when(
+              loading: () => const SliverToBoxAdapter(child: SkeletonList(count: 3, padding: EdgeInsets.symmetric(horizontal: Space.page))),
+              error: (e, _) => SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.symmetric(horizontal: Space.page), child: InlineError(error: e, onRetry: () => ref.invalidate(nearbyShopsProvider)))),
+              data: (p) => p.items.isEmpty
+                  ? const SliverToBoxAdapter(child: EmptyState(icon: LucideIcons.store, title: 'No shops here yet', message: 'Try another area or browse all shops.', compact: true))
+                  : SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: Space.page),
+                      sliver: SliverList.separated(
+                        itemCount: p.items.length.clamp(0, 6),
+                        separatorBuilder: (_, __) => const SizedBox(height: Space.md),
+                        itemBuilder: (_, i) => ShopCard(shop: p.items[i]),
+                      ),
+                    ),
+            ),
+            // Offers
+            SliverToBoxAdapter(
+              child: offers.maybeWhen(
+                data: (p) => p.items.isEmpty
+                    ? const SizedBox.shrink()
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SectionHeader(title: 'Offers right now', subtitle: 'From shops on YanoClub', actionLabel: 'All offers', onAction: () => context.go('/offers')),
+                          SizedBox(
+                            height: 262,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(horizontal: Space.page),
+                              itemCount: p.items.length,
+                              separatorBuilder: (_, __) => const SizedBox(width: Space.md),
+                              itemBuilder: (_, i) => OfferCard(offer: p.items[i], width: 250),
+                            ),
+                          ),
+                        ],
+                      ),
+                loading: () => Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.page, Space.xxl, Space.page, 0),
+                  child: Row(children: const [Expanded(child: SkeletonCard(height: 200)), SizedBox(width: Space.md), Expanded(child: SkeletonCard(height: 200))]),
+                ),
+                orElse: () => const SizedBox.shrink(),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: session == null
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(Space.page, Space.xxxl, Space.page, Space.xxl),
+                      child: _JoinCard(t: t),
+                    )
+                  : const SizedBox(height: Space.xxl),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfileChip extends StatelessWidget {
+  const _ProfileChip({this.session});
+  final dynamic session;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = session?.name as String?;
+    return InkWell(
+      borderRadius: BorderRadius.circular(Radii.pill),
+      onTap: () => session == null ? context.push('/auth') : context.go('/profile'),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(Radii.pill), border: Border.all(color: Colors.white.withValues(alpha: 0.35))),
+        child: Row(children: [
+          session == null
+              ? const Icon(LucideIcons.circleUser, color: Colors.white, size: 22)
+              : Avatar(url: session.avatar as String?, name: name, size: 24, radius: 12),
+          const SizedBox(width: 8),
+          Text(session == null ? 'Sign in' : (name ?? '').split(' ').first, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+        ]),
+      ),
+    );
+  }
+}
+
+class _JoinCard extends StatelessWidget {
+  const _JoinCard({required this.t});
+  final TextTheme t;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(Space.xl),
+      decoration: BoxDecoration(color: AppColors.slate900, borderRadius: BorderRadius.circular(Radii.xl)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Pill('Free to join', color: Color(0x3305D4A0), textColor: AppColors.mint, icon: LucideIcons.sparkles),
+          const SizedBox(height: Space.md),
+          Text('One account. Rewards at every shop.', style: t.titleLarge?.copyWith(color: Colors.white)),
+          const SizedBox(height: 6),
+          Text('Earn points, collect stamps and scratch cards wherever you see YanoClub.', style: t.bodyMedium?.copyWith(color: Colors.white70)),
+          const SizedBox(height: Space.lg),
+          GradientButton(label: 'Join with mobile number', icon: LucideIcons.smartphone, onPressed: () => context.push('/auth'), height: 48),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Explore ─────────────────────────────────────────────────────────────────
+
+class ExploreScreen extends ConsumerStatefulWidget {
+  const ExploreScreen({super.key, this.initialCategory, this.initialQuery});
+  final String? initialCategory;
+  final String? initialQuery;
+  @override
+  ConsumerState<ExploreScreen> createState() => _ExploreScreenState();
+}
+
+class _ExploreScreenState extends ConsumerState<ExploreScreen> {
+  final _scroll = ScrollController();
+  final _search = TextEditingController();
+  final _debounce = Debouncer();
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 500) ref.read(shopListProvider.notifier).loadMore();
+    });
+    final cat = widget.initialCategory;
+    final q = widget.initialQuery;
+    if ((cat != null && cat.isNotEmpty) || (q != null && q.isNotEmpty)) {
+      _search.text = q ?? '';
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final n = ref.read(shopListProvider.notifier);
+        n.load(ref.read(shopListProvider).query.copyWith(category: cat, clearCategory: cat == null || cat.isEmpty, q: q, page: 1));
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ExploreScreen old) {
+    super.didUpdateWidget(old);
+    if (old.initialCategory != widget.initialCategory && widget.initialCategory != null) {
+      ref.read(shopListProvider.notifier).setCategory(widget.initialCategory!.isEmpty ? null : widget.initialCategory);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _search.dispose();
+    _debounce.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.watch(shopListProvider);
+    final cats = ref.watch(categoriesProvider).value;
+    final loc = ref.watch(locationProvider);
+    final t = Theme.of(context).textTheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Explore'),
+        actions: [
+          Padding(padding: const EdgeInsets.only(right: Space.sm), child: const LocationBar()),
+        ],
+      ),
+      body: RefreshIndicator(
+        color: AppColors.blue,
+        onRefresh: () => ref.read(shopListProvider.notifier).refresh(),
+        child: CustomScrollView(
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(Space.page, Space.xs, Space.page, Space.md),
+                child: SearchField(
+                  controller: _search,
+                  onChanged: (v) {
+                    setState(() {});
+                    _debounce(() => ref.read(shopListProvider.notifier).search(v));
+                  },
+                  onClear: () {
+                    _search.clear();
+                    setState(() {});
+                    ref.read(shopListProvider.notifier).search('');
+                  },
+                ),
+              ),
+            ),
+            if (cats != null) SliverToBoxAdapter(child: CategoryChips(categories: cats.shop, selected: s.query.category, onSelected: (c) => ref.read(shopListProvider.notifier).setCategory(c))),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, Space.sm),
+                child: Row(children: [
+                  Expanded(child: Text(s.loading ? 'Finding shops…' : Fmt.plural(s.total, 'shop'), style: t.bodySmall?.copyWith(color: AppColors.slate500))),
+                  _SortMenu(
+                    value: s.query.sort ?? (loc.hasPoint ? 'distance' : 'newest'),
+                    distanceEnabled: loc.hasPoint,
+                    onChanged: (v) => ref.read(shopListProvider.notifier).setSort(v),
+                  ),
+                ]),
+              ),
+            ),
+            if (s.loading)
+              const SliverToBoxAdapter(child: SkeletonList(count: 5, padding: EdgeInsets.symmetric(horizontal: Space.page)))
+            else if (s.error != null)
+              SliverFillRemaining(hasScrollBody: false, child: ErrorState(error: s.error!, onRetry: () => ref.read(shopListProvider.notifier).refresh()))
+            else if (s.items.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: EmptyState(
+                  icon: LucideIcons.searchX,
+                  title: 'No shops match',
+                  message: 'Try a different word or clear the category filter.',
+                  actionLabel: 'Clear filters',
+                  action: () {
+                    _search.clear();
+                    ref.read(shopListProvider.notifier).load(ref.read(shopListProvider).query.copyWith(q: '', clearCategory: true, page: 1));
+                  },
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xxl),
+                sliver: SliverList.separated(
+                  itemCount: s.items.length + (s.hasMore ? 1 : 0),
+                  separatorBuilder: (_, __) => const SizedBox(height: Space.md),
+                  itemBuilder: (_, i) => i < s.items.length ? ShopCard(shop: s.items[i]) : const Padding(padding: EdgeInsets.all(Space.lg), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)))),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SortMenu extends StatelessWidget {
+  const _SortMenu({required this.value, required this.onChanged, required this.distanceEnabled});
+  final String value;
+  final ValueChanged<String> onChanged;
+  final bool distanceEnabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final labels = {'distance': 'Nearest', 'newest': 'Newest', 'name': 'A–Z'};
+    return PopupMenuButton<String>(
+      onSelected: onChanged,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
+      itemBuilder: (_) => [
+        PopupMenuItem(value: 'distance', enabled: distanceEnabled, child: Text(distanceEnabled ? 'Nearest first' : 'Nearest first (set a location)')),
+        const PopupMenuItem(value: 'newest', child: Text('Newest')),
+        const PopupMenuItem(value: 'name', child: Text('Name A–Z')),
+      ],
+      child: Pill(labels[value] ?? 'Sort', icon: LucideIcons.filter, color: Colors.white, textColor: AppColors.slate700),
+    );
+  }
+}
+
+// ── Search (full screen) ───────────────────────────────────────────────────
+
+class SearchScreen extends ConsumerStatefulWidget {
+  const SearchScreen({super.key});
+  @override
+  ConsumerState<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends ConsumerState<SearchScreen> {
+  final _c = TextEditingController();
+  final _debounce = Debouncer();
+  Paged<Shop>? _shops;
+  Paged<Offer>? _offers;
+  bool _loading = false;
+  Object? _error;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    _debounce.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(String q) async {
+    if (q.trim().length < 2) {
+      setState(() { _shops = null; _offers = null; _error = null; _loading = false; });
+      return;
+    }
+    setState(() { _loading = true; _error = null; });
+    final repo = ref.read(discoveryRepositoryProvider);
+    final loc = ref.read(locationProvider);
+    try {
+      final results = await Future.wait([
+        repo.shops(ShopQuery(q: q, lat: loc.latitude, lng: loc.longitude, perPage: 10)),
+        repo.offers(q: q, perPage: 10),
+      ]);
+      if (!mounted || _c.text != q) return;
+      setState(() { _shops = results[0] as Paged<Shop>; _offers = results[1] as Paged<Offer>; _loading = false; });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { _error = e; _loading = false; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final q = _c.text.trim();
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: Padding(
+          padding: const EdgeInsets.only(right: Space.page),
+          child: SearchField(controller: _c, autofocus: true, onChanged: (v) { setState(() {}); _debounce(() => _run(v)); }, onClear: () { _c.clear(); _run(''); }),
+        ),
+      ),
+      body: Builder(builder: (_) {
+        if (q.length < 2) {
+          return const EmptyState(icon: LucideIcons.search, title: 'Search YanoClub', message: 'Shops, cafes, salons, offers — type at least 2 letters.');
+        }
+        if (_loading && _shops == null) return const SkeletonList(count: 4);
+        if (_error != null) return ErrorState(error: _error!, onRetry: () => _run(q));
+        final shops = _shops?.items ?? const <Shop>[];
+        final offers = _offers?.items ?? const <Offer>[];
+        if (shops.isEmpty && offers.isEmpty) return EmptyState(icon: LucideIcons.searchX, title: 'Nothing for "$q"', message: 'Check the spelling or try a broader word.');
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(Space.page, Space.sm, Space.page, Space.xxl),
+          children: [
+            if (shops.isNotEmpty) ...[
+              Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: Text('Shops', style: t.titleMedium)),
+              for (final s in shops) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: ShopCard(shop: s, compact: true)),
+              if ((_shops?.total ?? 0) > shops.length)
+                TextButton(onPressed: () => context.go('/explore?q=${Uri.encodeComponent(q)}'), child: Text('See all ${_shops!.total} shops')),
+            ],
+            if (offers.isNotEmpty) ...[
+              Padding(padding: const EdgeInsets.only(top: Space.md, bottom: Space.sm), child: Text('Offers', style: t.titleMedium)),
+              for (final o in offers) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: _OfferRow(offer: o)),
+            ],
+          ],
+        );
+      }),
+    );
+  }
+}
+
+class _OfferRow extends StatelessWidget {
+  const _OfferRow({required this.offer});
+  final Offer offer;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return SurfaceCard(
+      padding: const EdgeInsets.all(Space.md),
+      onTap: () => context.push('/offers/${offer.id}'),
+      child: Row(children: [
+        NetImage(url: offer.image, width: 64, height: 64, fallbackIcon: LucideIcons.badgePercent),
+        const SizedBox(width: Space.md),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(offer.title, style: t.titleSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 2),
+          Text(offer.businessName ?? '', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
+        ])),
+        const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
+      ]),
+    );
+  }
+}
+
+// ── Offers tab ──────────────────────────────────────────────────────────────
+
+class OffersScreen extends ConsumerStatefulWidget {
+  const OffersScreen({super.key});
+  @override
+  ConsumerState<OffersScreen> createState() => _OffersScreenState();
+}
+
+class _OffersScreenState extends ConsumerState<OffersScreen> {
+  final _scroll = ScrollController();
+  final _search = TextEditingController();
+  final _debounce = Debouncer();
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 500) ref.read(offerListProvider.notifier).loadMore();
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _search.dispose();
+    _debounce.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.watch(offerListProvider);
+    final cats = ref.watch(categoriesProvider).value?.offer ?? const <OfferCategory>[];
+    return Scaffold(
+      appBar: AppBar(title: const Text('Offers')),
+      body: RefreshIndicator(
+        color: AppColors.blue,
+        onRefresh: () => ref.read(offerListProvider.notifier).load(),
+        child: CustomScrollView(
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(Space.page, Space.xs, Space.page, Space.md),
+                child: SearchField(
+                  controller: _search,
+                  hint: 'Search offers',
+                  onChanged: (v) { setState(() {}); _debounce(() => ref.read(offerListProvider.notifier).search(v)); },
+                  onClear: () { _search.clear(); setState(() {}); ref.read(offerListProvider.notifier).search(''); },
+                ),
+              ),
+            ),
+            if (cats.isNotEmpty)
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 40,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: Space.page),
+                    children: [
+                      Padding(padding: const EdgeInsets.only(right: 8), child: FilterChip(label: const Text('All'), selected: s.categoryId == null, onSelected: (_) => ref.read(offerListProvider.notifier).setCategory(null))),
+                      for (final c in cats)
+                        Padding(padding: const EdgeInsets.only(right: 8), child: FilterChip(label: Text(c.name), selected: s.categoryId == c.id, onSelected: (_) => ref.read(offerListProvider.notifier).setCategory(s.categoryId == c.id ? null : c.id))),
+                    ],
+                  ),
+                ),
+              ),
+            if (s.loading)
+              const SliverToBoxAdapter(child: SkeletonList(count: 3, height: 230))
+            else if (s.error != null)
+              SliverFillRemaining(hasScrollBody: false, child: ErrorState(error: s.error!, onRetry: () => ref.read(offerListProvider.notifier).load()))
+            else if (s.items.isEmpty)
+              const SliverFillRemaining(hasScrollBody: false, child: EmptyState(icon: LucideIcons.badgePercent, title: 'No offers right now', message: 'Shops post offers here. Check back soon.'))
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, Space.xxl),
+                sliver: SliverList.separated(
+                  itemCount: s.items.length + (s.hasMore ? 1 : 0),
+                  separatorBuilder: (_, __) => const SizedBox(height: Space.lg),
+                  itemBuilder: (_, i) => i < s.items.length ? OfferCard(offer: s.items[i]) : const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator(strokeWidth: 2))),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Offer detail ────────────────────────────────────────────────────────────
+
+class OfferDetailScreen extends ConsumerWidget {
+  const OfferDetailScreen({super.key, required this.id});
+  final int id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final offer = ref.watch(offerDetailProvider(id));
+    final t = Theme.of(context).textTheme;
+    return Scaffold(
+      body: offer.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Scaffold(appBar: AppBar(), body: ErrorState(error: e, onRetry: () => ref.invalidate(offerDetailProvider(id)))),
+        data: (o) => CustomScrollView(
+          slivers: [
+            SliverAppBar(
+              expandedHeight: 260,
+              pinned: true,
+              backgroundColor: Colors.white,
+              leading: _RoundButton(icon: LucideIcons.arrowLeft, onTap: () => context.pop()),
+              actions: [
+                _RoundButton(
+                  icon: LucideIcons.share2,
+                  onTap: () => SharePlus.instance.share(ShareParams(text: '${o.title} at ${o.businessName ?? 'a YanoClub shop'} — ${AppConfig.webBaseUrl}/offers')),
+                ),
+                const SizedBox(width: 8),
+              ],
+              flexibleSpace: FlexibleSpaceBar(background: NetImage(url: o.image, radius: 0, fallbackIcon: LucideIcons.badgePercent)),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(Space.page),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(o.title, style: t.headlineSmall),
+                    const SizedBox(height: Space.md),
+                    if (o.businessId != null)
+                      SurfaceCard(
+                        padding: const EdgeInsets.all(Space.md),
+                        onTap: () => context.push('/shops/${o.businessId}'),
+                        child: Row(children: [
+                          Avatar(url: o.businessLogo, name: o.businessName, size: 44),
+                          const SizedBox(width: Space.md),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(o.businessName ?? 'Shop', style: t.titleSmall),
+                            Text(o.businessCategoryLabel ?? 'View shop & rewards', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
+                          ])),
+                          const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
+                        ]),
+                      ),
+                    const SizedBox(height: Space.xl),
+                    if (o.description != null && o.description!.isNotEmpty) ...[
+                      Text('About this offer', style: t.titleMedium),
+                      const SizedBox(height: Space.sm),
+                      Text(o.description!, style: t.bodyMedium?.copyWith(color: AppColors.slate600)),
+                      const SizedBox(height: Space.xl),
+                    ],
+                    Container(
+                      padding: const EdgeInsets.all(Space.md),
+                      decoration: BoxDecoration(color: AppColors.infoSoft, borderRadius: BorderRadius.circular(Radii.md)),
+                      child: Row(children: [
+                        const Icon(LucideIcons.info, size: 18, color: AppColors.blueDeep),
+                        const SizedBox(width: Space.sm),
+                        Expanded(child: Text('Show this offer at the counter. Availability and terms are decided by the shop.', style: t.bodySmall?.copyWith(color: AppColors.slate700))),
+                      ]),
+                    ),
+                    if (o.createdAt != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: Text('Posted ${Fmt.date(o.createdAt)}', style: t.bodySmall?.copyWith(color: AppColors.slate400))),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RoundButton extends StatelessWidget {
+  const _RoundButton({required this.icon, required this.onTap});
+  final IconData icon;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Material(
+        color: Colors.white.withValues(alpha: 0.92),
+        shape: const CircleBorder(),
+        child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 38, height: 38, child: Icon(icon, size: 19, color: AppColors.slate900))),
+      ),
+    );
+  }
+}
+
+/// Exposed for the shop detail header.
+class RoundIconButton extends StatelessWidget {
+  const RoundIconButton({super.key, required this.icon, required this.onTap});
+  final IconData icon;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => _RoundButton(icon: icon, onTap: onTap);
+}

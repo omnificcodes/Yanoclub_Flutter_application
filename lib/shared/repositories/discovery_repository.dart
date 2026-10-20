@@ -1,0 +1,97 @@
+import 'package:dio/dio.dart';
+
+import '../../core/network/api_client.dart';
+import '../../core/utils/format.dart';
+import '../models/shop.dart';
+
+class ShopQuery {
+  const ShopQuery({this.q, this.category, this.lat, this.lng, this.radiusKm, this.sort, this.page = 1, this.perPage = 20});
+  final String? q;
+  final String? category;
+  final double? lat;
+  final double? lng;
+  final double? radiusKm;
+  final String? sort; // distance | newest | name
+  final int page;
+  final int perPage;
+
+  Map<String, dynamic> toQuery() => {
+        if (q != null && q!.trim().isNotEmpty) 'q': q!.trim(),
+        if (category != null && category!.isNotEmpty) 'category': category,
+        if (lat != null && lng != null) ...{'lat': lat, 'lng': lng},
+        if (radiusKm != null) 'radius_km': radiusKm,
+        if (sort != null) 'sort': sort,
+        'page': page,
+        'per_page': perPage,
+      };
+
+  ShopQuery copyWith({String? q, String? category, double? lat, double? lng, double? radiusKm, String? sort, int? page, bool clearCategory = false, bool clearLocation = false}) =>
+      ShopQuery(
+        q: q ?? this.q,
+        category: clearCategory ? null : (category ?? this.category),
+        lat: clearLocation ? null : (lat ?? this.lat),
+        lng: clearLocation ? null : (lng ?? this.lng),
+        radiusKm: radiusKm ?? this.radiusKm,
+        sort: sort ?? this.sort,
+        page: page ?? this.page,
+        perPage: perPage,
+      );
+}
+
+class Categories {
+  const Categories({required this.shop, required this.offer});
+  final List<ShopCategory> shop;
+  final List<OfferCategory> offer;
+}
+
+class DiscoveryRepository {
+  DiscoveryRepository(this._api);
+  final ApiClient _api;
+
+  Future<Paged<Shop>> shops(ShopQuery q, {CancelToken? cancelToken}) async {
+    final r = await _api.get('/public/shops', query: q.toQuery(), cancelToken: cancelToken, noAuth: true);
+    final meta = mapOf(r['meta']);
+    return Paged(
+      items: listOfMaps(r['data']).map(Shop.fromJson).toList(),
+      page: toInt(meta['current_page'], 1),
+      lastPage: toInt(meta['last_page'], 1),
+      total: toInt(meta['total']),
+    );
+  }
+
+  Future<ShopDetail> shop(int id, {double? lat, double? lng}) async {
+    final r = await _api.get('/public/shops/$id', query: {if (lat != null && lng != null) ...{'lat': lat, 'lng': lng}}, noAuth: true);
+    return ShopDetail.fromJson(mapOf(r['data']));
+  }
+
+  Future<Paged<Offer>> offers({String? q, int? categoryId, int? businessId, int page = 1, int perPage = 20, CancelToken? cancelToken}) async {
+    final r = await _api.get('/public/offers', query: {
+      if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+      if (categoryId != null) 'category_id': categoryId,
+      if (businessId != null) 'business_id': businessId,
+      'page': page,
+      'per_page': perPage,
+    }, cancelToken: cancelToken, noAuth: true);
+    final meta = mapOf(r['meta']);
+    return Paged(
+      items: listOfMaps(r['data']).map(Offer.fromJson).toList(),
+      page: toInt(meta['current_page'], 1),
+      lastPage: toInt(meta['last_page'], 1),
+      total: toInt(meta['total']),
+    );
+  }
+
+  Future<Offer> offer(int id) async {
+    final r = await _api.get('/public/offers/$id', noAuth: true);
+    return Offer.fromJson(mapOf(r['data']));
+  }
+
+  Future<Categories> categories() async {
+    final r = await _api.get('/public/categories', noAuth: true);
+    final d = mapOf(r['data']);
+    return Categories(
+      shop: listOfMaps(d['shop_categories']).map(ShopCategory.fromJson).toList(),
+      offer: listOfMaps(d['offer_categories']).map(OfferCategory.fromJson).toList(),
+    );
+  }
+}

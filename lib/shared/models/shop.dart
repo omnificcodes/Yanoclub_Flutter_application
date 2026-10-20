@@ -1,0 +1,272 @@
+import '../../core/utils/format.dart';
+
+class EarnRule {
+  const EarnRule({required this.name, required this.rewardType, required this.rewardValue, required this.minPurchase, this.pointsValidity});
+  final String name;
+  final String rewardType; // percentage | fixed
+  final double rewardValue;
+  final double minPurchase;
+  final int? pointsValidity;
+
+  bool get isPercentage => rewardType == 'percentage';
+  bool get isRegisterBonus => name == 'Register Bonus';
+
+  /// "10% back in points on every bill", "50 points on bills over ₹1,000"
+  String describe(String currency) {
+    final value = isPercentage ? '${rewardValue % 1 == 0 ? rewardValue.toInt() : rewardValue}% back in points' : '${Fmt.points(rewardValue)} points';
+    if (isRegisterBonus) return '${Fmt.points(rewardValue)} welcome points when you join';
+    if (minPurchase > 0) return '$value on bills over ${Fmt.money(minPurchase, currency: currency)}';
+    return '$value on every bill';
+  }
+
+  factory EarnRule.fromJson(Map<String, dynamic> j) => EarnRule(
+        name: toStr(j['name']) ?? '',
+        rewardType: toStr(j['reward_type']) ?? 'fixed',
+        rewardValue: toDouble(j['reward_value']) ?? 0,
+        minPurchase: toDouble(j['min_purchase_amount']) ?? 0,
+        pointsValidity: j['points_validity'] == null ? null : toInt(j['points_validity']),
+      );
+}
+
+class Shop {
+  const Shop({
+    required this.id,
+    required this.name,
+    this.slug,
+    this.category,
+    this.categoryLabel,
+    this.subtitle,
+    this.logo,
+    this.cover,
+    this.address,
+    this.latitude,
+    this.longitude,
+    this.distanceKm,
+    required this.currency,
+    this.earnRules = const [],
+    this.stampCards = 0,
+    this.offers = 0,
+  });
+
+  final int id;
+  final String name;
+  final String? slug;
+  final String? category;
+  final String? categoryLabel;
+  final String? subtitle;
+  final String? logo;
+  final String? cover;
+  final String? address;
+  final double? latitude;
+  final double? longitude;
+  final double? distanceKm;
+  final String currency;
+  final List<EarnRule> earnRules;
+  final int stampCards;
+  final int offers;
+
+  bool get hasLocation => latitude != null && longitude != null;
+
+  /// The single most compelling earn rule to show on a card.
+  EarnRule? get headlineRule {
+    final purchase = earnRules.where((r) => !r.isRegisterBonus).toList();
+    if (purchase.isEmpty) return earnRules.isEmpty ? null : earnRules.first;
+    purchase.sort((a, b) => a.minPurchase.compareTo(b.minPurchase));
+    return purchase.first;
+  }
+
+  factory Shop.fromJson(Map<String, dynamic> j) => Shop(
+        id: toInt(j['id']),
+        name: toStr(j['name']) ?? 'Shop',
+        slug: toStr(j['slug']),
+        category: toStr(j['category']),
+        categoryLabel: toStr(j['category_label']),
+        subtitle: toStr(j['subtitle']),
+        logo: toStr(j['logo']),
+        cover: toStr(j['cover']),
+        address: toStr(j['address']),
+        latitude: toDouble(j['latitude']),
+        longitude: toDouble(j['longitude']),
+        distanceKm: toDouble(j['distance_km']),
+        currency: toStr(j['currency']) ?? '₹',
+        earnRules: listOfMaps(j['earn_rules']).map(EarnRule.fromJson).toList(),
+        stampCards: toInt(j['stamp_cards']),
+        offers: toInt(j['offers']),
+      );
+
+  Shop copyWith({double? distanceKm}) => Shop(
+        id: id, name: name, slug: slug, category: category, categoryLabel: categoryLabel, subtitle: subtitle, logo: logo, cover: cover,
+        address: address, latitude: latitude, longitude: longitude, distanceKm: distanceKm ?? this.distanceKm, currency: currency,
+        earnRules: earnRules, stampCards: stampCards, offers: offers,
+      );
+}
+
+class StampCardTemplate {
+  const StampCardTemplate({required this.id, required this.name, required this.totalStamps, this.finalReward, this.milestones = const []});
+  final int id;
+  final String name;
+  final int totalStamps;
+  final String? finalReward;
+  final List<Milestone> milestones;
+
+  factory StampCardTemplate.fromJson(Map<String, dynamic> j) => StampCardTemplate(
+        id: toInt(j['id']),
+        name: toStr(j['name']) ?? 'Stamp card',
+        totalStamps: toInt(j['total_stamps']),
+        finalReward: toStr(j['final_reward']),
+        milestones: listOfMaps(j['milestones']).map(Milestone.fromJson).toList(),
+      );
+}
+
+class Milestone {
+  const Milestone({required this.id, required this.count, required this.reward});
+  final int id;
+  final int count;
+  final String reward;
+  factory Milestone.fromJson(Map<String, dynamic> j) => Milestone(id: toInt(j['id']), count: toInt(j['count']), reward: toStr(j['reward']) ?? toStr(j['reward_text']) ?? '');
+}
+
+class CatalogReward {
+  const CatalogReward({required this.id, required this.name, this.type, this.description, required this.requiredPoints, required this.requiredVisits, this.image});
+  final int id;
+  final String name;
+  final String? type;
+  final String? description;
+  final int requiredPoints;
+  final int requiredVisits;
+  final String? image;
+  bool get visitBased => requiredVisits > 0;
+
+  factory CatalogReward.fromJson(Map<String, dynamic> j) => CatalogReward(
+        id: toInt(j['id']),
+        name: toStr(j['name']) ?? '',
+        type: toStr(j['type']),
+        description: toStr(j['description']),
+        requiredPoints: toInt(j['required_points']),
+        requiredVisits: toInt(j['required_visits']),
+        image: toStr(j['image']),
+      );
+}
+
+class ShopDetail {
+  const ShopDetail({
+    required this.shop,
+    this.bio,
+    this.contactPhone,
+    this.website,
+    this.instagram,
+    this.facebook,
+    this.googleMapLink,
+    this.googleReviewLink,
+    required this.pointValue,
+    required this.valuePerPoint,
+    required this.minimumRedeemPoints,
+    required this.googleReviewPoint,
+    this.stampCards = const [],
+    this.offers = const [],
+    this.cashbacks = const [],
+    this.coupons = const [],
+    this.giftCards = const [],
+    this.catalog = const [],
+    this.referral,
+  });
+
+  final Shop shop;
+  final String? bio;
+  final String? contactPhone;
+  final String? website;
+  final String? instagram;
+  final String? facebook;
+  final String? googleMapLink;
+  final String? googleReviewLink;
+  final double pointValue;
+  final double valuePerPoint;
+  final int minimumRedeemPoints;
+  final double googleReviewPoint;
+  final List<StampCardTemplate> stampCards;
+  final List<Offer> offers;
+  final List<Map<String, dynamic>> cashbacks;
+  final List<Map<String, dynamic>> coupons;
+  final List<Map<String, dynamic>> giftCards;
+  final List<CatalogReward> catalog;
+  final Map<String, dynamic>? referral;
+
+  factory ShopDetail.fromJson(Map<String, dynamic> j) => ShopDetail(
+        shop: Shop.fromJson(j),
+        bio: toStr(j['bio']),
+        contactPhone: toStr(j['contact_phone']),
+        website: toStr(j['website']),
+        instagram: toStr(j['instagram']),
+        facebook: toStr(j['facebook']),
+        googleMapLink: toStr(j['google_map_link']),
+        googleReviewLink: toStr(j['google_review_link']),
+        pointValue: toDouble(j['point_value']) ?? 1,
+        valuePerPoint: toDouble(j['value_per_point']) ?? 0,
+        minimumRedeemPoints: toInt(j['minimum_redeem_points']),
+        googleReviewPoint: toDouble(j['google_review_point']) ?? 0,
+        stampCards: listOfMaps(j['stamp_card_list']).map(StampCardTemplate.fromJson).toList(),
+        offers: listOfMaps(j['offer_list']).map(Offer.fromJson).toList(),
+        cashbacks: listOfMaps(j['cashbacks']),
+        coupons: listOfMaps(j['coupons']),
+        giftCards: listOfMaps(j['gift_cards']),
+        catalog: listOfMaps(j['rewards_catalog']).map(CatalogReward.fromJson).toList(),
+        referral: j['referral'] is Map ? mapOf(j['referral']) : null,
+      );
+}
+
+class Offer {
+  const Offer({required this.id, required this.title, this.description, this.image, this.categoryId, this.createdAt, this.businessId, this.businessName, this.businessLogo, this.currency, this.businessCategoryLabel});
+  final int id;
+  final String title;
+  final String? description;
+  final String? image;
+  final int? categoryId;
+  final DateTime? createdAt;
+  final int? businessId;
+  final String? businessName;
+  final String? businessLogo;
+  final String? currency;
+  final String? businessCategoryLabel;
+
+  factory Offer.fromJson(Map<String, dynamic> j) {
+    final b = j['business'] is Map ? mapOf(j['business']) : null;
+    return Offer(
+      id: toInt(j['id']),
+      title: toStr(j['title']) ?? 'Offer',
+      description: toStr(j['description']),
+      image: toStr(j['image']),
+      categoryId: j['category_id'] == null ? null : toInt(j['category_id']),
+      createdAt: Fmt.parseDate(j['created_at']),
+      businessId: b == null ? null : toInt(b['id']),
+      businessName: b == null ? null : toStr(b['name']),
+      businessLogo: b == null ? null : toStr(b['logo']),
+      currency: b == null ? null : toStr(b['currency']),
+      businessCategoryLabel: b == null ? null : toStr(b['category_label']),
+    );
+  }
+}
+
+class ShopCategory {
+  const ShopCategory({required this.slug, required this.label, required this.shops});
+  final String slug;
+  final String label;
+  final int shops;
+  factory ShopCategory.fromJson(Map<String, dynamic> j) => ShopCategory(slug: toStr(j['slug']) ?? '', label: toStr(j['label']) ?? '', shops: toInt(j['shops']));
+}
+
+class OfferCategory {
+  const OfferCategory({required this.id, required this.name, this.image});
+  final int id;
+  final String name;
+  final String? image;
+  factory OfferCategory.fromJson(Map<String, dynamic> j) => OfferCategory(id: toInt(j['id']), name: toStr(j['name']) ?? '', image: toStr(j['image']));
+}
+
+class Paged<T> {
+  const Paged({required this.items, required this.page, required this.lastPage, required this.total});
+  final List<T> items;
+  final int page;
+  final int lastPage;
+  final int total;
+  bool get hasMore => page < lastPage;
+}

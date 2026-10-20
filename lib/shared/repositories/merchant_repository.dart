@@ -1,0 +1,314 @@
+import 'package:dio/dio.dart';
+
+import '../../core/network/api_client.dart';
+import '../../core/utils/format.dart';
+import '../models/loyalty.dart';
+import '../models/shop.dart';
+
+/// A customer as the counter sees them (per-business balance).
+class PosCustomer {
+  const PosCustomer({required this.id, required this.name, this.phone, this.countryCode, this.email, required this.points, required this.claimedPoints, required this.wallet, required this.totalSpent, this.visits, this.newlyLinked = false});
+  final int id;
+  final String name;
+  final String? phone;
+  final String? countryCode;
+  final String? email;
+  final int points;
+  final int claimedPoints;
+  final double wallet;
+  final double totalSpent;
+  /// Null when the payload did not carry a visit count (customer list).
+  final int? visits;
+  final bool newlyLinked;
+
+  String get visitsText => visits == null ? 'visits unknown' : Fmt.plural(visits!, 'visit');
+
+  factory PosCustomer.fromJson(Map<String, dynamic> j) {
+    final u = mapOf(j['user']);
+    return PosCustomer(
+      id: toInt(j['id']),
+      name: toStr(j['name']) ?? toStr(u['name']) ?? 'Customer',
+      phone: toStr(u['phone']),
+      countryCode: toStr(u['country_code'])?.replaceAll('+', ''),
+      email: toStr(u['email']),
+      points: toInt(j['total_rewards']),
+      claimedPoints: toInt(j['claimed_rewards']),
+      wallet: toDouble(j['total_wallet']) ?? 0,
+      totalSpent: toDouble(j['total_spent']) ?? 0,
+      visits: j['total_visits'] == null ? null : toInt(j['total_visits']),
+      newlyLinked: toBool(j['newly_linked']),
+    );
+  }
+}
+
+class RewardPreview {
+  const RewardPreview({required this.amount, required this.points, required this.currency, required this.valuePerPoint, required this.pointsValue, this.rules = const []});
+  final double amount;
+  final int points;
+  final String currency;
+  final double valuePerPoint;
+  final double pointsValue;
+  final List<Map<String, dynamic>> rules;
+
+  factory RewardPreview.fromJson(Map<String, dynamic> j) => RewardPreview(
+        amount: toDouble(j['amount']) ?? 0,
+        points: toInt(j['points']),
+        currency: toStr(j['currency']) ?? '₹',
+        valuePerPoint: toDouble(j['value_per_point']) ?? 0,
+        pointsValue: toDouble(j['points_value']) ?? 0,
+        rules: listOfMaps(j['rules']),
+      );
+}
+
+class SaleResult {
+  const SaleResult({required this.purchaseId, required this.pointsEarned, required this.duplicate, required this.message, this.amount});
+  final int purchaseId;
+  final int pointsEarned;
+  final bool duplicate;
+  final String message;
+  final double? amount;
+}
+
+class MerchantTransaction {
+  const MerchantTransaction({required this.id, required this.amount, this.pointsEarned, required this.processed, this.invoiceNo, this.source, this.staffName, this.customerId, this.customerName, this.customerPhone, this.createdAt});
+  final int id;
+  final double amount;
+  final int? pointsEarned;
+  final bool processed;
+  final String? invoiceNo;
+  final String? source;
+  final String? staffName;
+  final int? customerId;
+  final String? customerName;
+  final String? customerPhone;
+  final DateTime? createdAt;
+
+  factory MerchantTransaction.fromJson(Map<String, dynamic> j) {
+    final c = j['customer'] is Map ? mapOf(j['customer']) : null;
+    return MerchantTransaction(
+      id: toInt(j['id']),
+      amount: toDouble(j['purchased_amount']) ?? 0,
+      pointsEarned: j['points_earned'] == null ? null : toInt(j['points_earned']),
+      processed: toBool(j['rewards_processed']),
+      invoiceNo: toStr(j['invoice_no']),
+      source: toStr(j['source']),
+      staffName: toStr(mapOf(j['staff'])['name']),
+      customerId: c == null ? null : toInt(c['id']),
+      customerName: c == null ? null : toStr(c['name']),
+      customerPhone: c == null ? null : toStr(c['phone']),
+      createdAt: Fmt.parseDate(j['created_at']),
+    );
+  }
+}
+
+class TodayStats {
+  const TodayStats({required this.count, required this.sales, required this.points});
+  final int count;
+  final double sales;
+  final int points;
+  static const zero = TodayStats(count: 0, sales: 0, points: 0);
+}
+
+class TransactionsPage {
+  const TransactionsPage({required this.items, required this.page, required this.lastPage, required this.total, required this.today, required this.currency});
+  final List<MerchantTransaction> items;
+  final int page;
+  final int lastPage;
+  final int total;
+  final TodayStats today;
+  final String currency;
+  bool get hasMore => page < lastPage;
+}
+
+class Claimables {
+  const Claimables({required this.availablePoints, required this.expiredPoints, required this.currency, required this.valuePerPoint, this.cashbacks = const [], this.vouchers = const [], this.catalog = const []});
+  final int availablePoints;
+  final int expiredPoints;
+  final String currency;
+  final double valuePerPoint;
+  final List<Map<String, dynamic>> cashbacks;
+  final List<Map<String, dynamic>> vouchers;
+  final List<Map<String, dynamic>> catalog;
+
+  factory Claimables.fromJson(Map<String, dynamic> d) => Claimables(
+        availablePoints: toInt(d['available_points']),
+        expiredPoints: toInt(d['expired_points']),
+        currency: toStr(d['currency']) ?? '₹',
+        valuePerPoint: toDouble(d['value_per_point']) ?? 0,
+        cashbacks: listOfMaps(d['cashbacks']),
+        vouchers: listOfMaps(d['vouchers']),
+        catalog: listOfMaps(d['products_services']),
+      );
+}
+
+class MerchantRepository {
+  MerchantRepository(this._api, this.key);
+  final ApiClient _api;
+
+  /// The business key proven by verify.business on every call.
+  final String key;
+
+  // ── Customers ────────────────────────────────────────────────────────────
+
+  Future<PosCustomer?> findByPhone(String phone, {CancelToken? cancelToken}) async {
+    final r = await _api.get('/get-customers', query: {'key': key, 'phone': phone}, cancelToken: cancelToken);
+    final c = r['customer'];
+    return c is Map ? PosCustomer.fromJson(mapOf(c)) : null;
+  }
+
+  Future<PosCustomer> resolveQr(String qr) async {
+    final r = await _api.post('/mobile/merchant/customer-by-qr', data: {'key': key, 'qr': qr});
+    return PosCustomer.fromJson(mapOf(r['customer']));
+  }
+
+  Future<PosCustomer> registerCustomer({required String name, required String phone, required String countryCode, String? email}) async {
+    final r = await _api.post('/store-customers', data: {
+      'key': key,
+      'name': name,
+      'phone': phone,
+      'country_code': countryCode,
+      if (email != null && email.isNotEmpty) 'email': email,
+    });
+    return PosCustomer.fromJson(mapOf(r['data']));
+  }
+
+  Future<Paged<PosCustomer>> customers({int page = 1}) async {
+    final r = await _api.get('/get-customers', query: {'key': key, 'page': page});
+    final d = mapOf(r['data']);
+    final items = listOfMaps(d['data']).map((c) {
+      final pivot = mapOf(c['pivot']);
+      return PosCustomer.fromJson({
+        'id': c['id'],
+        'name': c['name'],
+        'total_rewards': pivot['total_rewards'],
+        'claimed_rewards': pivot['claimed_rewards'],
+        'total_wallet': pivot['total_wallet'],
+        'total_spent': pivot['total_spent'],
+        'user': c['user'],
+      });
+    }).toList();
+    return Paged(items: items, page: toInt(d['current_page'], 1), lastPage: toInt(d['last_page'], 1), total: toInt(d['total']));
+  }
+
+  Future<Map<String, dynamic>> recentActivity(int customerId) async =>
+      mapOf((await _api.get('/customer/recent-activity', query: {'key': key, 'customer_id': customerId}))['data']);
+
+  // ── Sale ─────────────────────────────────────────────────────────────────
+
+  Future<RewardPreview> preview(double amount) async =>
+      RewardPreview.fromJson(mapOf((await _api.get('/mobile/merchant/reward-preview', query: {'key': key, 'amount': amount}))['data']));
+
+  /// Records the sale through the existing reward engine. `idempotencyKey`
+  /// must be generated once per sale attempt (before the first submit) and
+  /// reused on retries so a timeout can never double-credit.
+  Future<SaleResult> recordSale({required int customerId, required double amount, required String idempotencyKey, int? staffId}) async {
+    final r = await _api.post('/store-purchase', data: {
+      'key': key,
+      'customer_id': customerId,
+      'purchased_amount': amount,
+      'idempotency_key': idempotencyKey,
+      if (staffId != null) 'staff_id': staffId,
+    });
+    final d = mapOf(r['data']);
+    final duplicate = toBool(r['duplicate']);
+    return SaleResult(
+      purchaseId: toInt(r['purchase_id'] ?? d['id']),
+      pointsEarned: toInt(r['points_earned'] ?? d['points_earned']),
+      duplicate: duplicate,
+      message: toStr(r['message']) ?? 'Sale recorded.',
+      amount: toDouble(d['purchased_amount']),
+    );
+  }
+
+  Future<TransactionsPage> transactions({int page = 1, String? q, String? date}) async {
+    final r = await _api.get('/mobile/merchant/transactions', query: {'key': key, 'page': page, if (q != null && q.isNotEmpty) 'q': q, if (date != null) 'date': date});
+    final meta = mapOf(r['meta']);
+    final today = mapOf(meta['today']);
+    return TransactionsPage(
+      items: listOfMaps(r['data']).map(MerchantTransaction.fromJson).toList(),
+      page: toInt(meta['current_page'], 1),
+      lastPage: toInt(meta['last_page'], 1),
+      total: toInt(meta['total']),
+      today: TodayStats(count: toInt(today['count']), sales: toDouble(today['sales']) ?? 0, points: toInt(today['points'])),
+      currency: toStr(meta['currency']) ?? '₹',
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> staff() async => listOfMaps((await _api.get('/get-staff', query: {'key': key}))['data']);
+
+  // ── Redemption ───────────────────────────────────────────────────────────
+
+  Future<Claimables> claimables(int customerId) async =>
+      Claimables.fromJson(mapOf((await _api.get('/customer/claimables', query: {'key': key, 'customer_id': customerId}))['data']));
+
+  Future<Map<String, dynamic>> claimPoints({required int customerId, required int points}) async =>
+      mapOf((await _api.post('/claim-points', data: {'key': key, 'customer_id': customerId, 'points': points}))['data']);
+
+  Future<Map<String, dynamic>> claimCashback({required int customerId, required int customerCashbackId, double? billAmount}) async =>
+      mapOf((await _api.post('/cashback/claim', data: {'key': key, 'customer_id': customerId, 'customer_cashback_id': customerCashbackId, if (billAmount != null) 'bill_amount': billAmount}))['data']);
+
+  Future<String> claimVoucher({required int customerId, required int assignmentId, required String uniqueId}) async =>
+      toStr((await _api.post('/voucher/claim', data: {'key': key, 'customer_id': customerId, 'voucher_assignment_id': assignmentId, 'unique_id': uniqueId}))['message']) ?? 'Voucher claimed.';
+
+  Future<String> claimCatalog({required int customerId, required int productServiceId}) async =>
+      toStr((await _api.post('/product-service/request', data: {'key': key, 'customer_id': customerId, 'product_service_id': productServiceId}))['message']) ?? 'Reward claimed.';
+
+  // ── Stamp cards ──────────────────────────────────────────────────────────
+
+  Future<List<CustomerStampCard>> customerStampCards(int customerId) async =>
+      listOfMaps((await _api.get('/customer/stamp-cards', query: {'key': key, 'customer_id': customerId}))['data']).map(CustomerStampCard.fromJson).toList();
+
+  Future<Map<String, dynamic>> markStamp({required int customerId, required int stampCardId, required int count}) =>
+      _api.post('/stamp/mark', data: {'key': key, 'customer_id': customerId, 'stamp_card_id': stampCardId, 'count': count});
+
+  Future<Map<String, dynamic>> claimStampCard({required int customerId, required int stampCardId}) =>
+      _api.post('/stamp/claim', data: {'key': key, 'customer_id': customerId, 'stamp_card_id': stampCardId});
+
+  Future<Map<String, dynamic>> claimMilestone({required int customerId, required int stampCardId, required int milestoneId}) =>
+      _api.post('/stamp/milestone-claim', data: {'key': key, 'customer_id': customerId, 'stamp_card_id': stampCardId, 'milestone_id': milestoneId});
+
+  // ── Owner: campaigns, settings ───────────────────────────────────────────
+
+  Future<Map<String, dynamic>> dashboard() async => mapOf((await _api.get('/owner/dashboard'))['data']);
+
+  Future<List<Map<String, dynamic>>> stampCardTemplates() async => listOfMaps((await _api.get('/owner/stamp-cards'))['data']);
+
+  Future<Map<String, dynamic>> createStampCard({required String name, required int totalStamps, required String finalReward, bool scanEnabled = true, List<Map<String, dynamic>> milestones = const []}) async =>
+      mapOf((await _api.post('/owner/stamp-cards', data: {'name': name, 'total_stamps': totalStamps, 'final_reward': finalReward, 'scan_enabled': scanEnabled, if (milestones.isNotEmpty) 'milestones': milestones}))['data']);
+
+  Future<void> deleteStampCard(int id) => _api.delete('/owner/stamp-cards/$id');
+
+  Future<List<Map<String, dynamic>>> vouchers() async => listOfMaps((await _api.get('/owner/vouchers'))['data']);
+
+  Future<Map<String, dynamic>> createVoucher({
+    required String type,
+    String? title,
+    String? description,
+    required String rewardType,
+    double? rewardValue,
+    double? minPurchase,
+    String? expiryDate,
+    int? usageLimit,
+    List<String> terms = const [],
+  }) async =>
+      mapOf((await _api.post('/owner/vouchers', data: {
+        'type': type,
+        if (title != null && title.isNotEmpty) 'title': title,
+        if (description != null && description.isNotEmpty) 'description': description,
+        'reward_type': rewardType,
+        if (rewardValue != null) 'reward_value': rewardValue,
+        if (minPurchase != null) 'min_purchase_amount': minPurchase,
+        if (expiryDate != null) 'expiry_date': expiryDate,
+        if (usageLimit != null) 'usage_limit': usageLimit,
+        if (terms.isNotEmpty) 'terms': terms,
+      }))['data']);
+
+  Future<void> toggleVoucher(int id) => _api.patch('/owner/vouchers/$id/toggle-status');
+
+  Future<Map<String, dynamic>> assignVoucher({required int voucherId, required int customerId}) async =>
+      await _api.post('/owner/vouchers/$voucherId/assign', data: {'customer_ids': [customerId]});
+
+  Future<Map<String, dynamic>> settings() async => mapOf((await _api.get('/owner/business-settings'))['data']);
+
+  Future<void> setPublicListing(bool isPublic) => _api.put('/owner/business-settings/public-listing', data: {'is_public': isPublic});
+}

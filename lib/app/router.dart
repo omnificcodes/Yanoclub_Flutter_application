@@ -1,0 +1,87 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../features/auth/auth_flow.dart';
+import '../features/auth/session_controller.dart';
+import '../features/customer/customer_screens.dart';
+import '../features/discovery/discovery_screens.dart';
+import '../features/discovery/shop_detail_screen.dart';
+import '../features/merchant/merchant_screens.dart';
+import '../features/profile/profile_screen.dart';
+import '../features/shell/customer_shell.dart';
+import '../features/vouchers/voucher_screens.dart';
+
+/// Rebuilds redirects when the session changes without resetting navigation.
+class _SessionListenable extends ChangeNotifier {
+  _SessionListenable(Ref ref) {
+    ref.listen(sessionProvider, (_, __) => notifyListeners());
+  }
+}
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final refresh = _SessionListenable(ref);
+  ref.onDispose(refresh.dispose);
+
+  return GoRouter(
+    initialLocation: '/',
+    refreshListenable: refresh,
+    debugLogDiagnostics: false,
+    redirect: (context, state) {
+      final session = ref.read(sessionProvider);
+      if (session.isLoading) return null; // splash shows until restore completes
+      final user = session.value;
+      final loc = state.matchedLocation;
+
+      final isMerchantRoute = loc.startsWith('/merchant');
+      final isPrivateCustomerRoute = loc.startsWith('/me/');
+
+      if (isMerchantRoute && (user == null || !user.isMerchant)) return '/';
+      if (isPrivateCustomerRoute && user == null) return '/auth';
+      if (loc == '/auth' && user != null) return user.isMerchant ? '/merchant' : '/';
+      return null;
+    },
+    routes: [
+      GoRoute(path: '/auth', pageBuilder: (c, s) => const MaterialPage(fullscreenDialog: true, child: AuthScreen())),
+
+      // ── Customer / guest ───────────────────────────────────────────────
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) => CustomerShell(shell: shell),
+        branches: [
+          StatefulShellBranch(routes: [GoRoute(path: '/', builder: (c, s) => const HomeScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/explore', builder: (c, s) => ExploreScreen(initialCategory: s.uri.queryParameters['category'], initialQuery: s.uri.queryParameters['q']))]),
+          StatefulShellBranch(routes: [GoRoute(path: '/offers', builder: (c, s) => const OffersScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/rewards', builder: (c, s) => const RewardsScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/profile', builder: (c, s) => const ProfileScreen())]),
+        ],
+      ),
+      GoRoute(path: '/shops/:id', builder: (c, s) => ShopDetailScreen(id: int.tryParse(s.pathParameters['id'] ?? '') ?? 0)),
+      GoRoute(path: '/offers/:id', builder: (c, s) => OfferDetailScreen(id: int.tryParse(s.pathParameters['id'] ?? '') ?? 0)),
+      GoRoute(path: '/search', pageBuilder: (c, s) => const MaterialPage(fullscreenDialog: true, child: SearchScreen())),
+      GoRoute(path: '/me/qr', builder: (c, s) => const MyQrScreen()),
+      GoRoute(path: '/me/activity', builder: (c, s) => const ActivityScreen()),
+      GoRoute(path: '/me/stamps', builder: (c, s) => const StampCardsScreen()),
+      GoRoute(path: '/me/vouchers', builder: (c, s) => const VouchersScreen()),
+      GoRoute(path: '/me/vouchers/:id', builder: (c, s) => VoucherDetailScreen(assignmentId: int.tryParse(s.pathParameters['id'] ?? '') ?? 0)),
+      GoRoute(path: '/me/shops/:id', builder: (c, s) => MembershipScreen(businessId: int.tryParse(s.pathParameters['id'] ?? '') ?? 0)),
+      GoRoute(path: '/me/edit', builder: (c, s) => const EditProfileScreen()),
+
+      // ── Merchant POS ───────────────────────────────────────────────────
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) => MerchantShell(shell: shell),
+        branches: [
+          StatefulShellBranch(routes: [GoRoute(path: '/merchant', builder: (c, s) => const PosHomeScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/merchant/customers', builder: (c, s) => const MerchantCustomersScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/merchant/rewards', builder: (c, s) => const MerchantRewardsScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/merchant/transactions', builder: (c, s) => const MerchantTransactionsScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/merchant/shop', builder: (c, s) => const MerchantShopScreen())]),
+        ],
+      ),
+      GoRoute(path: '/merchant/sale', pageBuilder: (c, s) => MaterialPage(fullscreenDialog: true, child: NewSaleScreen(customerId: int.tryParse(s.uri.queryParameters['customer'] ?? '')))),
+      GoRoute(path: '/merchant/scan', pageBuilder: (c, s) => const MaterialPage(fullscreenDialog: true, child: ScanScreen())),
+      GoRoute(path: '/merchant/customers/:id', builder: (c, s) => MerchantCustomerDetailScreen(customerId: int.tryParse(s.pathParameters['id'] ?? '') ?? 0)),
+      GoRoute(path: '/merchant/rewards/new-stamp-card', builder: (c, s) => const CreateStampCardScreen()),
+      GoRoute(path: '/merchant/rewards/new-voucher', builder: (c, s) => CreateVoucherScreen(scratch: s.uri.queryParameters['type'] == 'scratch')),
+    ],
+  );
+});
