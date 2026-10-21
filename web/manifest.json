@@ -1,11 +1,11 @@
 {
-    "name": "yanoclub_flutter",
-    "short_name": "yanoclub_flutter",
+    "name": "YanoClub",
+    "short_name": "YanoClub",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#ffffff",
+    "theme_color": "#0a9ef3",
+    "description": "YanoClub rewards and merchant POS",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
