@@ -69,8 +69,84 @@ class SaleResult {
   final double? amount;
 }
 
+/// One sellable item from the business catalogue.
+class CatalogItem {
+  const CatalogItem({required this.id, required this.name, required this.type, required this.price, this.categoryId, this.image});
+  final int id;
+  final String name;
+  final String type;
+  final double price;
+  final int? categoryId;
+  final String? image;
+
+  factory CatalogItem.fromJson(Map<String, dynamic> j) => CatalogItem(
+        id: toInt(j['id']),
+        name: toStr(j['name']) ?? '',
+        type: toStr(j['type']) ?? 'product',
+        price: toDouble(j['price']) ?? 0,
+        categoryId: j['category_id'] == null ? null : toInt(j['category_id']),
+        image: toStr(j['image']),
+      );
+}
+
+class CatalogCategory {
+  const CatalogCategory({this.id, required this.name, required this.items});
+  final int? id;
+  final String name;
+  final List<CatalogItem> items;
+}
+
+class Catalog {
+  const Catalog({required this.currency, this.taxPercent, required this.taxEnabled, required this.categories});
+  final String currency;
+  final double? taxPercent;
+  final bool taxEnabled;
+  final List<CatalogCategory> categories;
+  bool get isEmpty => categories.every((c) => c.items.isEmpty);
+
+  factory Catalog.fromJson(Map<String, dynamic> d) => Catalog(
+        currency: toStr(d['currency']) ?? '₹',
+        taxPercent: toDouble(d['tax_percent']),
+        taxEnabled: toBool(d['tax_enabled']),
+        categories: listOfMaps(d['categories'])
+            .map((c) => CatalogCategory(id: c['id'] == null ? null : toInt(c['id']), name: toStr(c['name']) ?? 'Items', items: listOfMaps(c['items']).map(CatalogItem.fromJson).toList()))
+            .toList(),
+      );
+}
+
+/// A line on the bill being built at the counter.
+class BillLine {
+  const BillLine({required this.name, required this.price, required this.qty, this.itemId});
+  final int? itemId;
+  final String name;
+  final double price;
+  final int qty;
+  double get total => price * qty;
+  BillLine copyWith({int? qty}) => BillLine(itemId: itemId, name: name, price: price, qty: qty ?? this.qty);
+  Map<String, dynamic> toJson() => {'id': itemId, 'name': name, 'price': price, 'qty': qty};
+}
+
+class OrderDetails {
+  const OrderDetails({required this.items, required this.subtotal, required this.taxAmount, required this.total, this.note});
+  final List<BillLine> items;
+  final double subtotal;
+  final double taxAmount;
+  final double total;
+  final String? note;
+  int get itemCount => items.fold(0, (n, l) => n + l.qty);
+
+  factory OrderDetails.fromJson(Map<String, dynamic> j) => OrderDetails(
+        items: listOfMaps(j['items']).map((i) => BillLine(itemId: i['id'] == null ? null : toInt(i['id']), name: toStr(i['name']) ?? '', price: toDouble(i['price']) ?? 0, qty: toInt(i['qty'], 1))).toList(),
+        subtotal: toDouble(j['subtotal']) ?? 0,
+        taxAmount: toDouble(j['tax_amount']) ?? 0,
+        total: toDouble(j['total']) ?? 0,
+        note: toStr(j['note']),
+      );
+}
+
 class MerchantTransaction {
-  const MerchantTransaction({required this.id, required this.amount, this.pointsEarned, required this.processed, this.invoiceNo, this.source, this.staffName, this.customerId, this.customerName, this.customerPhone, this.createdAt});
+  const MerchantTransaction({required this.id, required this.amount, this.pointsEarned, required this.processed, this.invoiceNo, this.source, this.staffName, this.customerId, this.customerName, this.customerPhone, this.createdAt, this.order});
+  final OrderDetails? order;
   final int id;
   final double amount;
   final int? pointsEarned;
@@ -97,6 +173,7 @@ class MerchantTransaction {
       customerName: c == null ? null : toStr(c['name']),
       customerPhone: c == null ? null : toStr(c['phone']),
       createdAt: Fmt.parseDate(j['created_at']),
+      order: j['order'] is Map ? OrderDetails.fromJson(mapOf(j['order'])) : null,
     );
   }
 }
@@ -201,13 +278,28 @@ class MerchantRepository {
   /// Records the sale through the existing reward engine. `idempotencyKey`
   /// must be generated once per sale attempt (before the first submit) and
   /// reused on retries so a timeout can never double-credit.
-  Future<SaleResult> recordSale({required int customerId, required double amount, required String idempotencyKey, int? staffId}) async {
+  Future<SaleResult> recordSale({
+    required int customerId,
+    required double amount,
+    required String idempotencyKey,
+    int? staffId,
+    List<BillLine> items = const [],
+    double? subtotal,
+    double? taxAmount,
+    double? taxPercent,
+  }) async {
     final r = await _api.post('/store-purchase', data: {
       'key': key,
       'customer_id': customerId,
       'purchased_amount': amount,
       'idempotency_key': idempotencyKey,
       if (staffId != null) 'staff_id': staffId,
+      if (items.isNotEmpty) ...{
+        'items': items.map((l) => l.toJson()).toList(),
+        'subtotal': subtotal ?? amount,
+        'tax_amount': taxAmount ?? 0,
+        if (taxPercent != null) 'tax_percent': taxPercent,
+      },
     });
     final d = mapOf(r['data']);
     final duplicate = toBool(r['duplicate']);
@@ -311,4 +403,11 @@ class MerchantRepository {
   Future<Map<String, dynamic>> settings() async => mapOf((await _api.get('/owner/business-settings'))['data']);
 
   Future<void> setPublicListing(bool isPublic) => _api.put('/owner/business-settings/public-listing', data: {'is_public': isPublic});
+
+  /// Business tax rate in percent; null turns tax off (same field the web Settings page edits).
+  Future<void> setTax(double? percent) => _api.put('/owner/business-settings/tax', data: {'tax': percent});
+
+  // ── Counter catalogue ────────────────────────────────────────────────────
+
+  Future<Catalog> catalog() async => Catalog.fromJson(mapOf((await _api.get('/mobile/merchant/catalog', query: {'key': key}))['data']));
 }

@@ -31,6 +31,16 @@ class TransactionTile extends StatelessWidget {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(tx.customerName ?? 'Customer', style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
           Text([if (tx.customerPhone != null) tx.customerPhone!, Fmt.dateTime(tx.createdAt), if (tx.staffName != null) tx.staffName!].join(' · '), style: t.bodySmall?.copyWith(color: AppColors.slate500), maxLines: 1, overflow: TextOverflow.ellipsis),
+          if (tx.order != null && tx.order!.items.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                '${Fmt.plural(tx.order!.itemCount, 'item')}: ${tx.order!.items.map((l) => l.qty > 1 ? '${l.qty}× ${l.name}' : l.name).join(', ')}${tx.order!.taxAmount > 0 ? ' · incl. ${Fmt.money(tx.order!.taxAmount, currency: currency)} tax' : ''}',
+                style: t.bodySmall?.copyWith(color: AppColors.slate600, fontSize: 11.5),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
         ])),
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Text(Fmt.money(tx.amount, currency: currency), style: t.titleSmall),
