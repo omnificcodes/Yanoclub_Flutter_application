@@ -96,21 +96,58 @@ class CatalogCategory {
   final List<CatalogItem> items;
 }
 
+/// One named tax component, e.g. CGST 2.5%.
+class TaxLine {
+  const TaxLine({required this.name, required this.percent});
+  final String name;
+  final double percent;
+  String get percentLabel => '${percent % 1 == 0 ? percent.toInt() : percent}%';
+  Map<String, dynamic> toJson() => {'name': name, 'percent': percent};
+  factory TaxLine.fromJson(Map<String, dynamic> j) => TaxLine(name: toStr(j['name']) ?? 'Tax', percent: toDouble(j['percent']) ?? 0);
+}
+
 class Catalog {
-  const Catalog({required this.currency, this.taxPercent, required this.taxEnabled, required this.categories});
+  const Catalog({required this.currency, this.taxPercent, required this.taxEnabled, required this.categories, this.taxLines = const []});
   final String currency;
   final double? taxPercent;
   final bool taxEnabled;
   final List<CatalogCategory> categories;
+
+  /// Named split of [taxPercent] (CGST/SGST…); empty means a single "Tax" line.
+  final List<TaxLine> taxLines;
   bool get isEmpty => categories.every((c) => c.items.isEmpty);
+  int get itemCount => categories.fold(0, (n, c) => n + c.items.length);
+
+  /// Lines to print on a bill: the named split when present, else one line.
+  List<TaxLine> get effectiveTaxLines => !taxEnabled || taxPercent == null
+      ? const []
+      : (taxLines.isNotEmpty ? taxLines : [TaxLine(name: 'Tax', percent: taxPercent!)]);
 
   factory Catalog.fromJson(Map<String, dynamic> d) => Catalog(
         currency: toStr(d['currency']) ?? '₹',
         taxPercent: toDouble(d['tax_percent']),
         taxEnabled: toBool(d['tax_enabled']),
+        taxLines: listOfMaps(d['tax_lines']).map(TaxLine.fromJson).toList(),
         categories: listOfMaps(d['categories'])
             .map((c) => CatalogCategory(id: c['id'] == null ? null : toInt(c['id']), name: toStr(c['name']) ?? 'Items', items: listOfMaps(c['items']).map(CatalogItem.fromJson).toList()))
             .toList(),
+      );
+}
+
+/// What a cashier can hand out with a sale.
+class RewardsMenu {
+  const RewardsMenu({required this.currency, this.stampCards = const [], this.cashbacks = const [], this.vouchers = const []});
+  final String currency;
+  final List<Map<String, dynamic>> stampCards;
+  final List<Map<String, dynamic>> cashbacks;
+  final List<Map<String, dynamic>> vouchers;
+  bool get isEmpty => stampCards.isEmpty && cashbacks.isEmpty && vouchers.isEmpty;
+
+  factory RewardsMenu.fromJson(Map<String, dynamic> d) => RewardsMenu(
+        currency: toStr(d['currency']) ?? '₹',
+        stampCards: listOfMaps(d['stamp_cards']),
+        cashbacks: listOfMaps(d['cashbacks']),
+        vouchers: listOfMaps(d['vouchers']),
       );
 }
 
@@ -287,6 +324,7 @@ class MerchantRepository {
     double? subtotal,
     double? taxAmount,
     double? taxPercent,
+    String? taxBreakdown,
   }) async {
     final r = await _api.post('/store-purchase', data: {
       'key': key,
@@ -299,6 +337,7 @@ class MerchantRepository {
         'subtotal': subtotal ?? amount,
         'tax_amount': taxAmount ?? 0,
         if (taxPercent != null) 'tax_percent': taxPercent,
+        if (taxBreakdown != null && taxBreakdown.isNotEmpty) 'tax_breakdown': taxBreakdown,
       },
     });
     final d = mapOf(r['data']);
@@ -407,7 +446,18 @@ class MerchantRepository {
   /// Business tax rate in percent; null turns tax off (same field the web Settings page edits).
   Future<void> setTax(double? percent) => _api.put('/owner/business-settings/tax', data: {'tax': percent});
 
-  // ── Counter catalogue ────────────────────────────────────────────────────
+  /// Named components (CGST / SGST…); the server stores their sum as the rate.
+  Future<void> setTaxLines(List<TaxLine> lines) => _api.put('/owner/business-settings/tax', data: {'tax_lines': lines.map((l) => l.toJson()).toList()});
+
+  // ── Counter catalogue & rewards ──────────────────────────────────────────
 
   Future<Catalog> catalog() async => Catalog.fromJson(mapOf((await _api.get('/mobile/merchant/catalog', query: {'key': key}))['data']));
+
+  Future<RewardsMenu> rewardsMenu() async => RewardsMenu.fromJson(mapOf((await _api.get('/mobile/merchant/rewards', query: {'key': key}))['data']));
+
+  Future<String> assignVoucherAtCounter({required int voucherId, required int customerId}) async =>
+      toStr((await _api.post('/mobile/merchant/vouchers/assign', data: {'key': key, 'voucher_id': voucherId, 'customer_id': customerId}))['message']) ?? 'Voucher sent.';
+
+  Future<String> assignCashback({required int customerId, required int cashbackId}) async =>
+      toStr((await _api.post('/assign-cashback', data: {'key': key, 'customer_id': customerId, 'cashback_id': cashbackId}))['message']) ?? 'Cashback assigned.';
 }

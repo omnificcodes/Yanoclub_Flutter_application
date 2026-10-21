@@ -29,8 +29,11 @@ import 'merchant_providers.dart';
 ///    whatever /api/store-purchase returned.
 ///  - "Sale recorded" is only shown after a confirmed 2xx. A network failure
 ///    says the outcome is unknown and offers Retry with the same key.
-///  - Tax comes from the business setting; the bill total (incl. tax) is what
-///    earns points, exactly like the web POS.
+///  - Tax comes from the business setting (one rate or named components); the
+///    bill total including tax is what earns points, exactly like the web POS.
+///  - Extras chosen for the sale (stamp, cashback, voucher) run one by one
+///    AFTER the sale is confirmed, through their own existing endpoints, and
+///    each reports its own result; a failed extra never undoes the sale.
 class NewSaleScreen extends ConsumerStatefulWidget {
   const NewSaleScreen({super.key, this.customerId});
   final int? customerId;
@@ -41,6 +44,15 @@ class NewSaleScreen extends ConsumerStatefulWidget {
 enum _Stage { bill, customer, confirm, done }
 
 enum _BillMode { items, amount }
+
+/// Outcome of one extra (stamp / cashback / voucher) run after the sale.
+class _ExtraResult {
+  const _ExtraResult({required this.kind, required this.label, required this.ok, required this.message});
+  final String kind;
+  final String label;
+  final bool ok;
+  final String message;
+}
 
 class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
   _Stage _stage = _Stage.bill;
@@ -57,17 +69,24 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
   ApiException? _error;
   int? _staffId;
 
-  // ── Bill maths ───────────────────────────────────────────────────────────
-  double get _subtotal => _mode == _BillMode.items ? _lines.fold(0.0, (s, l) => s + l.total) : (double.tryParse(_amountText) ?? 0);
-  double? get _taxPercent {
-    final c = ref.read(merchantCatalogProvider).value;
-    return (c?.taxEnabled ?? false) ? c!.taxPercent : null;
-  }
+  // Extras chosen for this sale.
+  Map<String, dynamic>? _stampCard;
+  Map<String, dynamic>? _cashback;
+  Map<String, dynamic>? _voucher;
+  final List<_ExtraResult> _extraResults = [];
+  bool _extrasRunning = false;
 
-  double get _taxAmount => _mode == _BillMode.items && _taxPercent != null ? double.parse((_subtotal * _taxPercent! / 100).toStringAsFixed(2)) : 0;
+  // ── Bill maths ───────────────────────────────────────────────────────────
+  Catalog? get _catalog => ref.read(merchantCatalogProvider).value;
+  double get _subtotal => _mode == _BillMode.items ? _lines.fold(0.0, (s, l) => s + l.total) : (double.tryParse(_amountText) ?? 0);
+  List<TaxLine> get _taxLines => _mode == _BillMode.items ? (_catalog?.effectiveTaxLines ?? const []) : const [];
+  List<(TaxLine, double)> get _taxBreakdown => [for (final l in _taxLines) (l, double.parse((_subtotal * l.percent / 100).toStringAsFixed(2)))];
+  double get _taxAmount => double.parse(_taxBreakdown.fold(0.0, (s, e) => s + e.$2).toStringAsFixed(2));
   double get _total => double.parse((_subtotal + _taxAmount).toStringAsFixed(2));
   bool get _billOk => _total >= 1;
   List<BillLine> get _itemsForSubmit => _mode == _BillMode.items ? List.unmodifiable(_lines) : const [];
+
+  _BillSummary get _summary => _BillSummary(subtotal: _subtotal, taxBreakdown: _taxBreakdown, taxAmount: _taxAmount, total: _total, lines: _itemsForSubmit);
 
   @override
   void initState() {
@@ -182,7 +201,8 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
         items: _itemsForSubmit,
         subtotal: _subtotal,
         taxAmount: _taxAmount,
-        taxPercent: _itemsForSubmit.isEmpty ? null : _taxPercent,
+        taxPercent: _itemsForSubmit.isEmpty || _taxLines.isEmpty ? null : _taxLines.fold<double>(0.0, (s, l) => s + l.percent),
+        taxBreakdown: _itemsForSubmit.isEmpty || _taxBreakdown.isEmpty ? null : _taxBreakdown.map((e) => '${e.$1.name} ${e.$1.percentLabel} ${Fmt.money(e.$2, currency: _catalog?.currency ?? '₹')}').join(' · '),
       );
       Haptics.success();
       refreshAfterSale(ref, _customer!.id);
@@ -190,11 +210,60 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
         _result = r;
         _stage = _Stage.done;
       });
+      unawaited(_runExtras());
     } on ApiException catch (e) {
       Haptics.medium();
       setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  /// Each extra runs through its own existing endpoint; results are shown one by one.
+  Future<void> _runExtras({String? only}) async {
+    final customer = _customer;
+    if (customer == null) return;
+    final repo = ref.read(merchantRepositoryProvider)!;
+    setState(() {
+      _extrasRunning = true;
+      if (only == null) {
+        _extraResults.clear();
+      } else {
+        _extraResults.removeWhere((r) => r.kind == only);
+      }
+    });
+
+    Future<void> run(String kind, String label, Future<String> Function() fn) async {
+      if (only != null && only != kind) return;
+      try {
+        final msg = await fn();
+        if (mounted) setState(() => _extraResults.add(_ExtraResult(kind: kind, label: label, ok: true, message: msg)));
+      } on ApiException catch (e) {
+        if (mounted) setState(() => _extraResults.add(_ExtraResult(kind: kind, label: label, ok: false, message: e.isNetwork ? 'Could not reach the server. Tap retry.' : e.message)));
+      }
+    }
+
+    if (_stampCard != null) {
+      final card = _stampCard!;
+      await run('stamp', 'Stamp on ${card['name']}', () async {
+        final cards = await repo.customerStampCards(customer.id);
+        final current = cards.where((c) => c.stampCardId == toInt(card['id'])).firstOrNull;
+        if (current != null && current.isComplete) return 'Card already complete (${current.filledStamps}/${current.totalStamps}) — redeem it from the customer page.';
+        final r = await repo.markStamp(customerId: customer.id, stampCardId: toInt(card['id']), count: (current?.filledStamps ?? 0) + 1);
+        return toBool(r['completed']) ? 'Card complete! Reward is ready.' : 'Stamp ${r['filled_stamps']} of ${card['total_stamps']} added';
+      });
+    }
+    if (_cashback != null) {
+      final cb = _cashback!;
+      await run('cashback', '${Fmt.money(toDouble(cb['value']), currency: toStr(cb['currency']) ?? '₹')} cashback', () => repo.assignCashback(customerId: customer.id, cashbackId: toInt(cb['id'])));
+    }
+    if (_voucher != null) {
+      final v = _voucher!;
+      await run('voucher', toStr(v['title']) ?? 'Voucher', () => repo.assignVoucherAtCounter(voucherId: toInt(v['id']), customerId: customer.id));
+    }
+    if (mounted) {
+      setState(() => _extrasRunning = false);
+      refreshAfterSale(ref, customer.id);
     }
   }
 
@@ -207,6 +276,10 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
         _result = null;
         _idempotencyKey = null;
         _error = null;
+        _stampCard = null;
+        _cashback = null;
+        _voucher = null;
+        _extraResults.clear();
       });
 
   @override
@@ -214,7 +287,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
     final m = ref.watch(sessionProvider).value?.merchant;
     final currency = m?.currency ?? '₹';
     final catalog = ref.watch(merchantCatalogProvider);
-    final summary = _BillSummary(subtotal: _subtotal, taxPercent: _mode == _BillMode.items ? _taxPercent : null, taxAmount: _taxAmount, total: _total, lines: _itemsForSubmit);
+    final summary = _summary;
 
     return PopScope(
       canPop: _stage == _Stage.bill || _stage == _Stage.done,
@@ -270,8 +343,35 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
                     setState(() { _customer = c; _stage = _Stage.confirm; });
                   }
                 }),
-              _Stage.confirm => _ConfirmStage(currency: currency, summary: summary, customer: _customer!, preview: _preview, error: _error, submitting: _submitting, onSubmit: _submit, onChangeCustomer: _pickCustomer, staffId: _staffId, onStaff: (id) => setState(() => _staffId = id)),
-              _Stage.done => _DoneStage(currency: currency, summary: summary, customer: _customer!, result: _result!, onAnother: _reset),
+              _Stage.confirm => _ConfirmStage(
+                  currency: currency,
+                  summary: summary,
+                  customer: _customer!,
+                  preview: _preview,
+                  error: _error,
+                  submitting: _submitting,
+                  onSubmit: _submit,
+                  onChangeCustomer: _pickCustomer,
+                  staffId: _staffId,
+                  onStaff: (id) => setState(() => _staffId = id),
+                  stampCard: _stampCard,
+                  cashback: _cashback,
+                  voucher: _voucher,
+                  onStampCard: (v) => setState(() => _stampCard = v),
+                  onCashback: (v) => setState(() => _cashback = v),
+                  onVoucher: (v) => setState(() => _voucher = v),
+                ),
+              _Stage.done => _DoneStage(
+                  currency: currency,
+                  summary: summary,
+                  customer: _customer!,
+                  result: _result!,
+                  extras: _extraResults,
+                  extrasPending: _extrasRunning,
+                  extrasExpected: [if (_stampCard != null) 'stamp', if (_cashback != null) 'cashback', if (_voucher != null) 'voucher'],
+                  onRetryExtra: (kind) => _runExtras(only: kind),
+                  onAnother: _reset,
+                ),
             },
           ),
         ),
@@ -282,13 +382,13 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
 
 /// Immutable snapshot of the bill for the confirm and result screens.
 class _BillSummary {
-  const _BillSummary({required this.subtotal, required this.taxPercent, required this.taxAmount, required this.total, required this.lines});
+  const _BillSummary({required this.subtotal, required this.taxBreakdown, required this.taxAmount, required this.total, required this.lines});
   final double subtotal;
-  final double? taxPercent;
+  final List<(TaxLine, double)> taxBreakdown;
   final double taxAmount;
   final double total;
   final List<BillLine> lines;
-  bool get hasTax => taxPercent != null && taxAmount > 0;
+  bool get hasTax => taxBreakdown.isNotEmpty && lines.isNotEmpty;
 }
 
 // ── Bill stage ───────────────────────────────────────────────────────────────
@@ -338,11 +438,14 @@ class _BillStage extends StatefulWidget {
 
 class _BillStageState extends State<_BillStage> {
   int _category = 0;
+  String _search = '';
   late final _amountCtrl = TextEditingController(text: widget.amountText);
+  final _searchCtrl = TextEditingController();
 
   @override
   void dispose() {
     _amountCtrl.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -392,7 +495,19 @@ class _BillStageState extends State<_BillStage> {
                             TextButton.icon(onPressed: widget.onCustomLine, icon: const Icon(LucideIcons.plus, size: 16), label: const Text('Add a custom line')),
                           ]),
                         )
-                      : _ItemPicker(catalog: c, currency: widget.currency, category: _category.clamp(0, c.categories.length - 1), onCategory: (i) => setState(() => _category = i), lines: widget.lines, onAdd: widget.onAdd, onQty: widget.onQty, onCustomLine: widget.onCustomLine),
+                      : _ItemPicker(
+                          catalog: c,
+                          currency: widget.currency,
+                          category: _category,
+                          onCategory: (i) => setState(() => _category = i),
+                          search: _search,
+                          searchController: _searchCtrl,
+                          onSearch: (v) => setState(() => _search = v),
+                          lines: widget.lines,
+                          onAdd: widget.onAdd,
+                          onQty: widget.onQty,
+                          onCustomLine: widget.onCustomLine,
+                        ),
                 ),
         ),
         _BillFooter(currency: widget.currency, summary: widget.summary, preview: widget.preview, loading: widget.previewLoading, label: widget.customer == null ? 'Next: customer' : 'Review sale', onNext: widget.onNext),
@@ -441,13 +556,29 @@ class _AmountEntry extends StatelessWidget {
   }
 }
 
-/// Category tabs + item tiles on top, the running bill below.
+/// Search + category tabs + item tiles on top, the running bill below.
+/// Lazy slivers, so a catalogue of hundreds of items stays smooth.
 class _ItemPicker extends StatelessWidget {
-  const _ItemPicker({required this.catalog, required this.currency, required this.category, required this.onCategory, required this.lines, required this.onAdd, required this.onQty, required this.onCustomLine});
+  const _ItemPicker({
+    required this.catalog,
+    required this.currency,
+    required this.category,
+    required this.onCategory,
+    required this.search,
+    required this.searchController,
+    required this.onSearch,
+    required this.lines,
+    required this.onAdd,
+    required this.onQty,
+    required this.onCustomLine,
+  });
   final Catalog catalog;
   final String currency;
   final int category;
   final ValueChanged<int> onCategory;
+  final String search;
+  final TextEditingController searchController;
+  final ValueChanged<String> onSearch;
   final List<BillLine> lines;
   final ValueChanged<CatalogItem> onAdd;
   final void Function(int index, int qty) onQty;
@@ -457,42 +588,68 @@ class _ItemPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final cats = catalog.categories.where((c) => c.items.isNotEmpty).toList();
-    final items = cats.isEmpty ? const <CatalogItem>[] : cats[category.clamp(0, cats.length - 1)].items;
+    final searching = search.trim().length >= 2;
+    final q = search.trim().toLowerCase();
+    final items = searching
+        ? [for (final c in cats) ...c.items.where((i) => i.name.toLowerCase().contains(q))]
+        : (cats.isEmpty ? const <CatalogItem>[] : cats[category.clamp(0, cats.length - 1)].items);
     final qtyFor = {for (final l in lines) if (l.itemId != null) l.itemId!: l.qty};
 
     return CustomScrollView(
       physics: const BouncingScrollPhysics(),
       slivers: [
         SliverToBoxAdapter(
-          child: SizedBox(
-            height: 40,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: Space.page),
-              itemCount: cats.length + 1,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (_, i) {
-                if (i == cats.length) {
-                  return ActionChip(avatar: const Icon(LucideIcons.plus, size: 15), label: const Text('Custom'), onPressed: onCustomLine, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999), side: const BorderSide(color: AppColors.hairline)));
-                }
-                final active = i == category;
-                return ChoiceChip(
-                  label: Text(cats[i].name),
-                  selected: active,
-                  onSelected: (_) => onCategory(i),
-                  selectedColor: AppColors.slate900,
-                  labelStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: active ? Colors.white : AppColors.slate700),
-                  side: BorderSide(color: active ? AppColors.slate900 : AppColors.hairline),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-                );
-              },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.sm),
+            child: SizedBox(
+              height: 44,
+              child: TextField(
+                controller: searchController,
+                onChanged: onSearch,
+                decoration: InputDecoration(
+                  hintText: 'Search ${catalog.itemCount} items',
+                  isDense: true,
+                  prefixIcon: const Icon(LucideIcons.search, size: 18),
+                  suffixIcon: search.isEmpty ? null : IconButton(icon: const Icon(LucideIcons.x, size: 16), onPressed: () { searchController.clear(); onSearch(''); }),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                ),
+              ),
             ),
           ),
         ),
+        if (!searching)
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 40,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: Space.page),
+                itemCount: cats.length + 1,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (_, i) {
+                  if (i == cats.length) {
+                    return ActionChip(avatar: const Icon(LucideIcons.plus, size: 15), label: const Text('Custom'), onPressed: onCustomLine, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999), side: const BorderSide(color: AppColors.hairline)));
+                  }
+                  final active = i == category.clamp(0, cats.length - 1);
+                  return ChoiceChip(
+                    label: Text('${cats[i].name} · ${cats[i].items.length}'),
+                    selected: active,
+                    onSelected: (_) => onCategory(i),
+                    selectedColor: AppColors.slate900,
+                    labelStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: active ? Colors.white : AppColors.slate700),
+                    side: BorderSide(color: active ? AppColors.slate900 : AppColors.hairline),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                  );
+                },
+              ),
+            ),
+          ),
+        if (searching && items.isEmpty)
+          SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(Space.xl), child: Text('No item matches "$search".', textAlign: TextAlign.center, style: t.bodyMedium?.copyWith(color: AppColors.slate500)))),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, Space.md),
           sliver: SliverGrid(
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 180, mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 112),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 180, mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 108),
             delegate: SliverChildBuilderDelegate(
               (_, i) => _ItemTile(item: items[i], currency: currency, qty: qtyFor[items[i].id] ?? 0, onTap: () => onAdd(items[i]), index: i),
               childCount: items.length,
@@ -543,7 +700,7 @@ class _ItemTile extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     final selected = qty > 0;
     return FadeSlideIn(
-      index: index,
+      index: index.clamp(0, 8),
       child: PressScale(
         onTap: onTap,
         child: AnimatedContainer(
@@ -560,8 +717,8 @@ class _ItemTile extends StatelessWidget {
             children: [
               Row(children: [
                 item.image != null
-                    ? NetImage(url: item.image, width: 34, height: 34, radius: 10)
-                    : IconBox(item.type == 'service' ? LucideIcons.sparkles : LucideIcons.shoppingBag, size: 34, color: item.type == 'service' ? AppColors.purple : AppColors.blueDeep),
+                    ? NetImage(url: item.image, width: 32, height: 32, radius: 10)
+                    : IconBox(item.type == 'service' ? LucideIcons.sparkles : LucideIcons.shoppingBag, size: 32, color: item.type == 'service' ? AppColors.purple : AppColors.blueDeep),
                 const Spacer(),
                 if (selected)
                   Container(
@@ -573,7 +730,7 @@ class _ItemTile extends StatelessWidget {
                   const Icon(LucideIcons.plus, size: 16, color: AppColors.slate300),
               ]),
               const Spacer(),
-              Text(item.name, style: t.titleSmall?.copyWith(fontSize: 13.5), maxLines: 2, overflow: TextOverflow.ellipsis),
+              Text(item.name, style: t.titleSmall?.copyWith(fontSize: 13.5, height: 1.15), maxLines: 2, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 2),
               Text(item.price > 0 ? Fmt.money(item.price, currency: currency) : 'Price at counter', style: t.bodySmall?.copyWith(color: item.price > 0 ? AppColors.slate600 : AppColors.warning, fontWeight: FontWeight.w700)),
             ],
@@ -635,7 +792,7 @@ class _QtyStepper extends StatelessWidget {
   }
 }
 
-/// Sticky footer: subtotal / tax / total + reward preview + next button.
+/// Sticky footer: subtotal / tax lines / total + reward preview + next button.
 class _BillFooter extends StatelessWidget {
   const _BillFooter({required this.currency, required this.summary, required this.preview, required this.loading, required this.label, required this.onNext});
   final String currency;
@@ -655,9 +812,9 @@ class _BillFooter extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (s.taxPercent != null && s.lines.isNotEmpty) ...[
+          if (s.hasTax) ...[
             _kv('Subtotal', Fmt.money(s.subtotal, currency: currency), t),
-            _kv('Tax (${s.taxPercent! % 1 == 0 ? s.taxPercent!.toInt() : s.taxPercent}%)', Fmt.money(s.taxAmount, currency: currency), t),
+            for (final e in s.taxBreakdown) _kv('${e.$1.name} (${e.$1.percentLabel})', Fmt.money(e.$2, currency: currency), t),
             const Divider(height: 12),
           ],
           Row(children: [
@@ -808,8 +965,10 @@ class _ReceiptCard extends StatelessWidget {
         if (s.lines.isNotEmpty) const Divider(height: 16),
         if (s.hasTax) ...[
           Row(children: [Text('Subtotal', style: t.bodySmall?.copyWith(color: AppColors.slate500)), const Spacer(), Text(Fmt.money(s.subtotal, currency: currency), style: t.bodySmall)]),
-          const SizedBox(height: 4),
-          Row(children: [Text('Tax ${s.taxPercent! % 1 == 0 ? s.taxPercent!.toInt() : s.taxPercent}%', style: t.bodySmall?.copyWith(color: AppColors.slate500)), const Spacer(), Text(Fmt.money(s.taxAmount, currency: currency), style: t.bodySmall)]),
+          for (final e in s.taxBreakdown) ...[
+            const SizedBox(height: 4),
+            Row(children: [Text('${e.$1.name} ${e.$1.percentLabel}', style: t.bodySmall?.copyWith(color: AppColors.slate500)), const Spacer(), Text(Fmt.money(e.$2, currency: currency), style: t.bodySmall)]),
+          ],
           const SizedBox(height: 6),
         ],
         Row(children: [Text('Total', style: t.titleMedium), const Spacer(), Text(Fmt.money(s.total, currency: currency), style: t.titleLarge)]),
@@ -818,8 +977,154 @@ class _ReceiptCard extends StatelessWidget {
   }
 }
 
+// ── Extras: stamp / cashback / voucher with this sale ────────────────────────
+
+class _ExtrasCard extends ConsumerWidget {
+  const _ExtrasCard({required this.stampCard, required this.cashback, required this.voucher, required this.onStampCard, required this.onCashback, required this.onVoucher});
+  final Map<String, dynamic>? stampCard;
+  final Map<String, dynamic>? cashback;
+  final Map<String, dynamic>? voucher;
+  final ValueChanged<Map<String, dynamic>?> onStampCard;
+  final ValueChanged<Map<String, dynamic>?> onCashback;
+  final ValueChanged<Map<String, dynamic>?> onVoucher;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final menu = ref.watch(merchantRewardsMenuProvider);
+    final t = Theme.of(context).textTheme;
+    return menu.when(
+      loading: () => const SkeletonCard(height: 72),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (m) {
+        if (m.isEmpty) return const SizedBox.shrink();
+        return SurfaceCard(
+          shadow: false,
+          padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.lg, Space.sm),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Icon(LucideIcons.gift, size: 18, color: AppColors.purple),
+              const SizedBox(width: 8),
+              Text('Add with this sale', style: t.titleSmall),
+              const Spacer(),
+              Text('optional', style: t.bodySmall?.copyWith(color: AppColors.slate400)),
+            ]),
+            const SizedBox(height: Space.sm),
+            if (m.stampCards.isNotEmpty)
+              _ExtraRow(
+                icon: LucideIcons.stamp,
+                color: AppColors.blueDeep,
+                title: 'Stamp',
+                value: stampCard == null ? null : '+1 on ${stampCard!['name']}',
+                onTap: () async {
+                  final pick = await _pick(context, 'Stamp card', m.stampCards, (c) => (toStr(c['name']) ?? '', '${c['total_stamps']} stamps · ${c['final_reward'] ?? ''}'), current: stampCard);
+                  if (pick != null) onStampCard(pick.value);
+                },
+              ),
+            if (m.cashbacks.isNotEmpty)
+              _ExtraRow(
+                icon: LucideIcons.banknote,
+                color: AppColors.success,
+                title: 'Cashback',
+                value: cashback == null ? null : '${Fmt.money(toDouble(cashback!['value']), currency: m.currency)} · ${cashback!['name']}',
+                onTap: () async {
+                  final pick = await _pick(context, 'Cashback', m.cashbacks, (c) => ('${Fmt.money(toDouble(c['value']), currency: m.currency)} · ${c['name']}', c['validity'] != null ? 'Valid ${c['validity']} days' : 'No expiry'), current: cashback);
+                  if (pick != null) onCashback(pick.value);
+                },
+              ),
+            if (m.vouchers.isNotEmpty)
+              _ExtraRow(
+                icon: LucideIcons.ticket,
+                color: AppColors.voucherRed,
+                title: 'Voucher / scratch card',
+                value: voucher == null ? null : toStr(voucher!['title']),
+                onTap: () async {
+                  final pick = await _pick(context, 'Voucher or scratch card', m.vouchers, (v) => (toStr(v['title']) ?? 'Voucher', [v['type'] == 'scratch' ? 'Scratch card' : 'Voucher', if (v['reward_type'] == 'percent') '${v['reward_value']}% off', if (v['reward_type'] == 'fixed') '${Fmt.money(toDouble(v['reward_value']), currency: m.currency)} off', if (v['expiry_date'] != null) 'till ${v['expiry_date']}'].join(' · ')), current: voucher);
+                  if (pick != null) onVoucher(pick.value);
+                },
+              ),
+          ]),
+        );
+      },
+    );
+  }
+
+  /// Picker sheet. Returns `_Pick(null)` for "None", null when dismissed.
+  Future<_Pick?> _pick(BuildContext context, String title, List<Map<String, dynamic>> options, (String, String) Function(Map<String, dynamic>) label, {Map<String, dynamic>? current}) {
+    return showAppSheet<_Pick>(
+      context,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(padding: const EdgeInsets.only(top: Space.sm, bottom: Space.sm), child: Text(title, style: Theme.of(context).textTheme.headlineSmall)),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const IconBox(LucideIcons.ban, size: 36, color: AppColors.slate500),
+          title: const Text('None'),
+          trailing: current == null ? const Icon(LucideIcons.check, color: AppColors.blueDeep, size: 18) : null,
+          onTap: () => Navigator.pop(context, const _Pick(null)),
+        ),
+        for (final o in options)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const IconBox(LucideIcons.gift, size: 36, color: AppColors.purple),
+            title: Text(label(o).$1, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(label(o).$2, maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: current != null && current['id'] == o['id'] ? const Icon(LucideIcons.check, color: AppColors.blueDeep, size: 18) : null,
+            onTap: () => Navigator.pop(context, _Pick(o)),
+          ),
+      ]),
+    );
+  }
+}
+
+class _Pick {
+  const _Pick(this.value);
+  final Map<String, dynamic>? value;
+}
+
+class _ExtraRow extends StatelessWidget {
+  const _ExtraRow({required this.icon, required this.color, required this.title, required this.value, required this.onTap});
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String? value;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final on = value != null;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      leading: IconBox(icon, size: 36, color: on ? color : AppColors.slate400),
+      title: Text(title, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+      subtitle: Text(value ?? 'None', style: t.bodySmall?.copyWith(color: on ? color : AppColors.slate400, fontWeight: on ? FontWeight.w700 : FontWeight.w500), maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: Pill(on ? 'Change' : 'Add', color: on ? AppColors.slate100 : AppColors.infoSoft, textColor: on ? AppColors.slate700 : AppColors.blueDeep, small: true),
+      onTap: () {
+        Haptics.select();
+        onTap();
+      },
+    );
+  }
+}
+
 class _ConfirmStage extends ConsumerWidget {
-  const _ConfirmStage({required this.currency, required this.summary, required this.customer, required this.preview, required this.error, required this.submitting, required this.onSubmit, required this.onChangeCustomer, required this.staffId, required this.onStaff});
+  const _ConfirmStage({
+    required this.currency,
+    required this.summary,
+    required this.customer,
+    required this.preview,
+    required this.error,
+    required this.submitting,
+    required this.onSubmit,
+    required this.onChangeCustomer,
+    required this.staffId,
+    required this.onStaff,
+    required this.stampCard,
+    required this.cashback,
+    required this.voucher,
+    required this.onStampCard,
+    required this.onCashback,
+    required this.onVoucher,
+  });
   final String currency;
   final _BillSummary summary;
   final PosCustomer customer;
@@ -830,11 +1135,18 @@ class _ConfirmStage extends ConsumerWidget {
   final VoidCallback onChangeCustomer;
   final int? staffId;
   final ValueChanged<int?> onStaff;
+  final Map<String, dynamic>? stampCard;
+  final Map<String, dynamic>? cashback;
+  final Map<String, dynamic>? voucher;
+  final ValueChanged<Map<String, dynamic>?> onStampCard;
+  final ValueChanged<Map<String, dynamic>?> onCashback;
+  final ValueChanged<Map<String, dynamic>?> onVoucher;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Theme.of(context).textTheme;
     final staff = ref.watch(merchantStaffProvider).value ?? const [];
+    final extrasCount = [stampCard, cashback, voucher].where((e) => e != null).length;
     return Column(children: [
       Expanded(
         child: ListView(
@@ -843,8 +1155,10 @@ class _ConfirmStage extends ConsumerWidget {
             _CustomerStrip(customer: customer, onChange: onChangeCustomer),
             const SizedBox(height: Space.lg),
             _ReceiptCard(summary: summary, currency: currency),
-            const SizedBox(height: Space.lg),
+            const SizedBox(height: Space.md),
             if (preview != null) _PreviewCard(preview: preview!, currency: currency),
+            const SizedBox(height: Space.md),
+            _ExtrasCard(stampCard: stampCard, cashback: cashback, voucher: voucher, onStampCard: onStampCard, onCashback: onCashback, onVoucher: onVoucher),
             if (staff.isNotEmpty) ...[
               const SizedBox(height: Space.lg),
               DropdownButtonFormField<int?>(
@@ -876,18 +1190,38 @@ class _ConfirmStage extends ConsumerWidget {
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.page),
-        child: GradientButton(label: error == null ? 'Confirm & add points' : 'Retry', icon: LucideIcons.check, loading: submitting, onPressed: onSubmit, gradient: AppColors.greenGradient),
+        child: GradientButton(
+          label: error == null ? (extrasCount > 0 ? 'Confirm sale + ${Fmt.plural(extrasCount, 'reward')}' : 'Confirm & add points') : 'Retry',
+          icon: LucideIcons.check,
+          loading: submitting,
+          onPressed: onSubmit,
+          gradient: AppColors.greenGradient,
+        ),
       ),
     ]);
   }
 }
 
 class _DoneStage extends StatelessWidget {
-  const _DoneStage({required this.currency, required this.summary, required this.customer, required this.result, required this.onAnother});
+  const _DoneStage({
+    required this.currency,
+    required this.summary,
+    required this.customer,
+    required this.result,
+    required this.extras,
+    required this.extrasPending,
+    required this.extrasExpected,
+    required this.onRetryExtra,
+    required this.onAnother,
+  });
   final String currency;
   final _BillSummary summary;
   final PosCustomer customer;
   final SaleResult result;
+  final List<_ExtraResult> extras;
+  final bool extrasPending;
+  final List<String> extrasExpected;
+  final ValueChanged<String> onRetryExtra;
   final VoidCallback onAnother;
 
   @override
@@ -913,6 +1247,32 @@ class _DoneStage extends StatelessWidget {
                 _kv('Reference', '#${result.purchaseId}', t),
               ]),
             ),
+            if (extrasExpected.isNotEmpty) ...[
+              const SizedBox(height: Space.md),
+              SurfaceCard(
+                shadow: false,
+                padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.lg, Space.sm),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Rewards with this sale', style: t.titleSmall),
+                  const SizedBox(height: 4),
+                  for (final kind in extrasExpected)
+                    Builder(builder: (_) {
+                      final r = extras.where((e) => e.kind == kind).firstOrNull;
+                      final label = switch (kind) { 'stamp' => 'Stamp', 'cashback' => 'Cashback', _ => 'Voucher' };
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        leading: r == null
+                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                            : Icon(r.ok ? LucideIcons.circleCheck : LucideIcons.circleAlert, color: r.ok ? AppColors.success : AppColors.danger, size: 22),
+                        title: Text(r?.label ?? label, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                        subtitle: Text(r?.message ?? 'Adding…', style: t.bodySmall?.copyWith(color: r == null ? AppColors.slate400 : (r.ok ? AppColors.success : AppColors.danger))),
+                        trailing: r != null && !r.ok && !extrasPending ? TextButton(onPressed: () => onRetryExtra(kind), child: const Text('Retry')) : null,
+                      );
+                    }),
+                ]),
+              ),
+            ],
             if (summary.lines.isNotEmpty) ...[const SizedBox(height: Space.md), _ReceiptCard(summary: summary, currency: currency)],
           ]),
         ),

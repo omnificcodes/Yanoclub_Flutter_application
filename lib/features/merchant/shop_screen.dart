@@ -14,6 +14,8 @@ import '../../core/widgets/skeleton.dart';
 import '../../core/widgets/states.dart';
 import '../auth/session_controller.dart';
 import 'merchant_providers.dart';
+import 'tax_sheet.dart';
+import '../../shared/repositories/merchant_repository.dart';
 
 class MerchantShopScreen extends ConsumerWidget {
   const MerchantShopScreen({super.key});
@@ -91,11 +93,11 @@ class MerchantShopScreen extends ConsumerWidget {
                         leading: const Icon(LucideIcons.percent, size: 20),
                         title: const Text('Tax on bills', style: TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: Text(
-                          (toDouble(s['tax']) ?? 0) > 0 ? '${toDouble(s['tax'])! % 1 == 0 ? toDouble(s['tax'])!.toInt() : toDouble(s['tax'])}% added on itemised bills at the counter' : 'Off · bills are recorded as entered',
+                          _taxSummary(s),
                           style: const TextStyle(color: AppColors.slate500, fontSize: 12),
                         ),
                         trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
-                        onTap: () => _editTax(context, ref, toDouble(s['tax'])),
+                        onTap: () => _editTax(context, ref, s),
                       ),
                       ListTile(
                         leading: const Icon(LucideIcons.store, size: 20),
@@ -138,36 +140,20 @@ class MerchantShopScreen extends ConsumerWidget {
       ),
     );
   }
-  Future<void> _editTax(BuildContext context, WidgetRef ref, double? current) async {
-    final ctrl = TextEditingController(text: current == null || current == 0 ? '' : (current % 1 == 0 ? current.toInt().toString() : current.toString()));
-    var enabled = (current ?? 0) > 0;
-    final result = await showAppSheet<double?>(
+  Future<void> _editTax(BuildContext context, WidgetRef ref, Map<String, dynamic> settings) {
+    return showTaxSheet(
       context,
-      child: StatefulBuilder(builder: (ctx, setS) {
-        final value = double.tryParse(ctrl.text);
-        final valid = !enabled || (value != null && value > 0 && value <= 100);
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(padding: const EdgeInsets.only(top: Space.sm, bottom: Space.xs), child: Text('Tax on bills', style: Theme.of(ctx).textTheme.headlineSmall)),
-          const Text('When on, the counter adds this percentage to itemised bills and shows it as a separate line. Points are earned on the final amount, exactly like the web POS.', style: TextStyle(color: AppColors.slate500)),
-          const SizedBox(height: Space.lg),
-          SwitchListTile(contentPadding: EdgeInsets.zero, value: enabled, title: const Text('Add tax at the counter', style: TextStyle(fontWeight: FontWeight.w600)), onChanged: (v) => setS(() => enabled = v)),
-          if (enabled) ...[
-            const SizedBox(height: Space.sm),
-            TextField(controller: ctrl, autofocus: true, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Tax rate (%)', hintText: 'e.g. 18', suffixText: '%'), onChanged: (_) => setS(() {})),
-          ],
-          const SizedBox(height: Space.xl),
-          GradientButton(label: 'Save', onPressed: valid ? () => Navigator.pop(ctx, enabled ? value : 0.0) : null),
-        ]);
-      }),
+      ref,
+      current: toDouble(settings['tax']),
+      currentLines: listOfMaps(settings['tax_lines']).map(TaxLine.fromJson).toList(),
     );
-    if (result == null) return;
-    try {
-      await ref.read(merchantRepositoryProvider)!.setTax(result > 0 ? result : null);
-      ref.invalidate(merchantSettingsProvider);
-      ref.invalidate(merchantCatalogProvider);
-      if (context.mounted) showToast(context, result > 0 ? 'Tax set to $result%' : 'Tax turned off');
-    } on ApiException catch (e) {
-      if (context.mounted) showToast(context, e.message, error: true);
-    }
   }
+}
+
+String _taxSummary(Map<String, dynamic> s) {
+  final total = toDouble(s['tax']) ?? 0;
+  if (total <= 0) return 'Off · bills are recorded as entered';
+  final lines = listOfMaps(s['tax_lines']).map(TaxLine.fromJson).toList();
+  if (lines.length > 1) return '${lines.map((l) => '${l.name} ${l.percentLabel}').join(' + ')} on itemised bills';
+  return '${total % 1 == 0 ? total.toInt() : total}% added on itemised bills at the counter';
 }

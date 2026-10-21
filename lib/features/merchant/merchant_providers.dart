@@ -43,6 +43,7 @@ void registerMerchantPrivateProviders() {
     merchantVouchersProvider,
     merchantSettingsProvider,
     merchantCatalogProvider,
+    merchantRewardsMenuProvider,
     merchantClaimablesProvider,
     merchantCustomerStampsProvider,
     merchantCustomerActivityProvider,
@@ -59,3 +60,4 @@ void refreshAfterSale(WidgetRef ref, int customerId) {
 }
 
 final merchantCatalogProvider = FutureProvider<Catalog>((ref) => merchantRepo(ref).catalog());
+final merchantRewardsMenuProvider = FutureProvider<RewardsMenu>((ref) => merchantRepo(ref).rewardsMenu());
