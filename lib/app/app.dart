@@ -23,7 +23,7 @@ class YanoClubApp extends ConsumerWidget {
       builder: (context, child) {
         // Splash only while the stored session is being restored (sub-second).
         if (session.isLoading) return const _Splash();
-        return child ?? const SizedBox.shrink();
+        return _PhoneFrame(child: child ?? const SizedBox.shrink());
       },
     );
   }
@@ -46,5 +46,55 @@ class _Splash extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// On wide screens (desktop browser, tablet landscape) the app renders inside a
+/// centred phone-sized frame so the layout is identical to the mobile app.
+class _PhoneFrame extends StatelessWidget {
+  const _PhoneFrame({required this.child});
+  final Widget child;
+
+  static const double _maxWidth = 430;
+  static const double _breakpoint = 640;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, c) {
+      if (c.maxWidth < _breakpoint) return child;
+      final mq = MediaQuery.of(context);
+      final height = c.maxHeight;
+      return ColoredBox(
+        color: const Color(0xFFE9EEF5),
+        child: Stack(children: [
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [AppColors.blue.withValues(alpha: 0.10), const Color(0xFFE9EEF5), AppColors.mint.withValues(alpha: 0.12)],
+                ),
+              ),
+            ),
+          ),
+          Center(
+            child: Container(
+              width: _maxWidth,
+              height: height,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 40, offset: const Offset(0, 12))],
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: MediaQuery(
+                data: mq.copyWith(size: Size(_maxWidth, height)),
+                child: child,
+              ),
+            ),
+          ),
+        ]),
+      );
+    });
   }
 }
