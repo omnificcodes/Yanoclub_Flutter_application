@@ -35,19 +35,19 @@ class _MerchantRewardsScreenState extends ConsumerState<MerchantRewardsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Rewards')),
       floatingActionButton: canManage
-          ? FloatingActionButton.extended(
+          ? Padding(padding: const EdgeInsets.only(bottom: 84), child: FloatingActionButton.extended(
               backgroundColor: AppColors.slate900,
               foregroundColor: Colors.white,
               onPressed: () => _tab == 0 ? context.push('/merchant/rewards/new-stamp-card') : _pickVoucherType(context),
               icon: const Icon(LucideIcons.plus),
               label: Text(_tab == 0 ? 'Stamp card' : 'Voucher'),
-            )
+            ))
           : null,
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
           child: SegmentedButton<int>(
-            segments: const [ButtonSegment(value: 0, icon: Icon(LucideIcons.stamp, size: 16), label: Text('Stamp cards')), ButtonSegment(value: 1, icon: Icon(LucideIcons.ticket, size: 16), label: Text('Vouchers & scratch'))],
+            segments: const [ButtonSegment(value: 0, icon: Icon(LucideIcons.stamp, size: 16), label: Text('Stamp cards')), ButtonSegment(value: 1, icon: Icon(LucideIcons.ticket, size: 16), label: Text('Vouchers'))],
             selected: {_tab},
             onSelectionChanged: (s) => setState(() => _tab = s.first),
             style: SegmentedButton.styleFrom(selectedBackgroundColor: AppColors.slate900, selectedForegroundColor: Colors.white, side: const BorderSide(color: AppColors.slate200)),
@@ -334,6 +334,8 @@ class _CreateVoucherScreenState extends ConsumerState<CreateVoucherScreen> {
         padding: const EdgeInsets.all(Space.page),
         children: [
           if (_error != null) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: InlineError(error: ApiException(_error!))),
+          _VoucherPreview(scratch: widget.scratch, title: _title.text, rewardType: _rewardType, value: _value.text, currency: currency, expiry: _expiry),
+          const SizedBox(height: Space.xl),
           SegmentedButton<String>(
             segments: const [ButtonSegment(value: 'percent', label: Text('% off')), ButtonSegment(value: 'fixed', label: Text('Amount off')), ButtonSegment(value: 'plain', label: Text('Custom'))],
             selected: {_rewardType},
@@ -369,6 +371,54 @@ class _CreateVoucherScreenState extends ConsumerState<CreateVoucherScreen> {
           const SizedBox(height: Space.md),
           Text('Assign it to customers from the web dashboard or through smart automations.', textAlign: TextAlign.center, style: t.bodySmall?.copyWith(color: AppColors.slate400)),
         ],
+      ),
+    );
+  }
+}
+
+/// Live preview of the card the customer will receive.
+class _VoucherPreview extends StatelessWidget {
+  const _VoucherPreview({required this.scratch, required this.title, required this.rewardType, required this.value, required this.currency, required this.expiry});
+  final bool scratch;
+  final String title;
+  final String rewardType;
+  final String value;
+  final String currency;
+  final DateTime? expiry;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final v = double.tryParse(value);
+    final headline = switch (rewardType) {
+      'percent' => v == null ? '— % OFF' : '${v % 1 == 0 ? v.toInt() : v}% OFF',
+      'fixed' => v == null ? '$currency— OFF' : '${Fmt.money(v, currency: currency)} OFF',
+      _ => title.isEmpty ? 'Your offer' : title,
+    };
+    return AspectRatio(
+      aspectRatio: 1.9,
+      child: Container(
+        padding: const EdgeInsets.all(Space.xl),
+        decoration: BoxDecoration(
+          gradient: scratch
+              ? const LinearGradient(colors: [Color(0xFF7C3AED), Color(0xFFDB2777)], begin: Alignment.topLeft, end: Alignment.bottomRight)
+              : const LinearGradient(colors: [Color(0xFFE11D48), Color(0xFFF97316)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: BorderRadius.circular(Radii.xl),
+          boxShadow: Shadows.card,
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const YanoLogo(height: 16, white: true),
+            const Spacer(),
+            Pill(scratch ? 'Scratch card' : 'Gift voucher', color: Colors.white.withValues(alpha: 0.2), textColor: Colors.white, icon: scratch ? LucideIcons.sparkles : LucideIcons.ticket, small: true),
+          ]),
+          const Spacer(),
+          Text(headline, style: t.headlineMedium?.copyWith(color: Colors.white, fontSize: 30)),
+          const SizedBox(height: 2),
+          Text(title.isEmpty ? (rewardType == 'plain' ? 'Describe the offer above' : (scratch ? 'Scratch & win' : 'Gift voucher')) : title, style: t.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.9)), maxLines: 1, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 6),
+          Text(expiry == null ? 'No expiry' : 'Valid till ${Fmt.date(expiry)}', style: t.labelSmall?.copyWith(color: Colors.white60)),
+        ]),
       ),
     );
   }

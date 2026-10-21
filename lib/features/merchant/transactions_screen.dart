@@ -117,7 +117,7 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
   @override
   Widget build(BuildContext context) {
     final currency = ref.watch(sessionProvider).value?.merchant?.currency ?? '₹';
-    final t = Theme.of(context).textTheme;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Sales'),
@@ -138,11 +138,15 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
           padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.sm),
           child: SearchField(controller: _search, hint: 'Customer name, phone or amount', onChanged: (_) { setState(() {}); _debounce(_load); }, onClear: () { _search.clear(); _load(); }),
         ),
-        if (_page != null)
+        if (_page != null && _search.text.isEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.sm),
+            padding: const EdgeInsets.fromLTRB(Space.page, Space.xs, Space.page, Space.md),
             child: Row(children: [
-              Expanded(child: Text(_date == null ? 'Today: ${Fmt.money(_page!.today.sales, currency: currency)} · ${Fmt.plural(_page!.today.count, 'bill')}' : '${Fmt.plural(_page!.total, 'bill')} on ${Fmt.date(_date)}', style: t.bodySmall?.copyWith(color: AppColors.slate500))),
+              Expanded(child: _SummaryStat(label: _date == null ? 'Today' : Fmt.date(_date), value: Fmt.money(_date == null ? _page!.today.sales : _items.fold<double>(0.0, (s, x) => s + x.amount), currency: currency), icon: LucideIcons.trendingUp, color: AppColors.success)),
+              const SizedBox(width: Space.sm),
+              Expanded(child: _SummaryStat(label: 'Bills', value: '${_date == null ? _page!.today.count : _page!.total}', icon: LucideIcons.receipt, color: AppColors.blueDeep)),
+              const SizedBox(width: Space.sm),
+              Expanded(child: _SummaryStat(label: 'Points', value: Fmt.points(_date == null ? _page!.today.points : _items.fold<int>(0, (s, x) => s + (x.pointsEarned ?? 0))), icon: LucideIcons.coins, color: AppColors.purple)),
             ]),
           ),
         Expanded(
@@ -165,6 +169,28 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
                           ),
           ),
         ),
+      ]),
+    );
+  }
+}
+
+class _SummaryStat extends StatelessWidget {
+  const _SummaryStat({required this.label, required this.value, required this.icon, required this.color});
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(Radii.md), border: Border.all(color: AppColors.hairline)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [Icon(icon, size: 13, color: color), const SizedBox(width: 4), Text(label, style: t.labelSmall?.copyWith(color: AppColors.slate500, fontSize: 10.5))]),
+        const SizedBox(height: 3),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: t.titleMedium?.copyWith(fontSize: 15))),
       ]),
     );
   }

@@ -409,7 +409,10 @@ class MerchantRepository {
 
   Future<void> deleteStampCard(int id) => _api.delete('/owner/stamp-cards/$id');
 
-  Future<List<Map<String, dynamic>>> vouchers() async => listOfMaps((await _api.get('/owner/vouchers'))['data']);
+  Future<List<Map<String, dynamic>>> vouchers() async {
+    final d = mapOf((await _api.get('/owner/vouchers'))['data']);
+    return listOfMaps(d['vouchers'] ?? d['data']);
+  }
 
   Future<Map<String, dynamic>> createVoucher({
     required String type,

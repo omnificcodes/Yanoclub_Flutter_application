@@ -387,7 +387,7 @@ class _MerchantCustomerDetailScreenState extends ConsumerState<MerchantCustomerD
                     if (recent != null)
                       Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                         Text(Fmt.maskPhone(recent.phone), style: t.bodySmall?.copyWith(color: Colors.white70)),
-                        Text(recent.visitsText, style: t.bodySmall?.copyWith(color: Colors.white70)),
+                        if (recent.visits != null) Text(recent.visitsText, style: t.bodySmall?.copyWith(color: Colors.white70)),
                         if (c.expiredPoints > 0) Text('${Fmt.points(c.expiredPoints)} expired', style: t.bodySmall?.copyWith(color: Colors.white70)),
                       ]),
                   ]),
@@ -432,9 +432,9 @@ class _MerchantCustomerDetailScreenState extends ConsumerState<MerchantCustomerD
                       onTap: () => _confirm(context, 'Use ${Fmt.money(toDouble(cb['value']), currency: c.currency)} cashback?', 'Deduct it from today\'s bill.', () => _run(() async { await repo.claimCashback(customerId: id, customerCashbackId: toInt(cb['id'])); return 'Cashback applied'; })),
                     ),
                 ],
-                if (c.catalog.isNotEmpty) ...[
+                if (c.catalog.any((p) => toInt(p['required_points']) > 0 || toBool(p['visit_based']))) ...[
                   const SectionHeader(title: 'Rewards catalogue', padding: EdgeInsets.only(top: Space.xl, bottom: Space.sm)),
-                  for (final p in c.catalog)
+                  for (final p in c.catalog.where((p) => toInt(p['required_points']) > 0 || toBool(p['visit_based'])))
                     _RedeemRow(
                       icon: LucideIcons.gift,
                       color: AppColors.purple,

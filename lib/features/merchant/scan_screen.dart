@@ -92,7 +92,8 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
           MobileScanner(
             controller: _controller,
             onDetect: _onDetect,
-            errorBuilder: (_, error) => Center(
+            errorBuilder: (_, error) => Align(
+              alignment: const Alignment(0, 0.55),
               child: Padding(
                 padding: const EdgeInsets.all(Space.xxl),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
