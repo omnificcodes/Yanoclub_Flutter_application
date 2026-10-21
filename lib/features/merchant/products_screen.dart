@@ -177,6 +177,42 @@ class _AddProductSheetState extends ConsumerState<_AddProductSheet> {
     }
   }
 
+  String? _selectedCategoryName(List<Map<String, dynamic>> cats) {
+    for (final c in cats) {
+      if (toInt(c['id']) == _categoryId) return toStr(c['name']);
+    }
+    return null;
+  }
+
+  Future<void> _pickCategory(List<Map<String, dynamic>> cats) async {
+    final picked = await showAppSheet<Object>(
+      context,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(padding: const EdgeInsets.only(top: Space.sm, bottom: Space.sm), child: Text('Category', style: Theme.of(context).textTheme.headlineSmall)),
+        ListTile(leading: const Icon(LucideIcons.circleOff, size: 20, color: AppColors.slate400), title: const Text('None'), trailing: _categoryId == null ? const Icon(LucideIcons.check, color: AppColors.blue) : null, onTap: () => Navigator.pop(context, 'none')),
+        for (final c in cats)
+          ListTile(leading: const Icon(LucideIcons.tag, size: 20), title: Text(toStr(c['name']) ?? ''), trailing: toInt(c['id']) == _categoryId ? const Icon(LucideIcons.check, color: AppColors.blue) : null, onTap: () => Navigator.pop(context, toInt(c['id']))),
+        ListTile(leading: const Icon(LucideIcons.plus, size: 20, color: AppColors.blue), title: const Text('New category', style: TextStyle(color: AppColors.blue, fontWeight: FontWeight.w700)), onTap: () => Navigator.pop(context, 'new')),
+        const SizedBox(height: Space.sm),
+      ]),
+    );
+    if (picked == null) return;
+    if (picked == 'new') return _addCategory();
+    setState(() => _categoryId = picked == 'none' ? null : picked as int);
+  }
+
+  /// Creates (or re-uses) a category by name and selects it.
+  Future<void> _useCategory(String name) async {
+    try {
+      final cat = await ref.read(merchantRepositoryProvider)!.createProductCategory(name);
+      ref.invalidate(merchantProductCategoriesProvider);
+      setState(() => _categoryId = toInt(cat['id']));
+      Haptics.select();
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message, error: true);
+    }
+  }
+
   Future<void> _addCategory() async {
     final c = TextEditingController();
     final name = await showDialog<String>(
@@ -188,13 +224,7 @@ class _AddProductSheetState extends ConsumerState<_AddProductSheet> {
       ),
     );
     if (name == null || name.isEmpty) return;
-    try {
-      final cat = await ref.read(merchantRepositoryProvider)!.createProductCategory(name);
-      ref.invalidate(merchantProductCategoriesProvider);
-      setState(() => _categoryId = toInt(cat['id']));
-    } on ApiException catch (e) {
-      if (mounted) showToast(context, e.message, error: true);
-    }
+    await _useCategory(name);
   }
 
   Future<void> _save() async {
@@ -224,7 +254,9 @@ class _AddProductSheetState extends ConsumerState<_AddProductSheet> {
     final t = Theme.of(context).textTheme;
     final m = ref.watch(sessionProvider).value?.merchant;
     final theme = IndustryTheme.of(m?.category);
-    final cats = ref.watch(merchantProductCategoriesProvider).value ?? const [];
+    final menu = ref.watch(merchantProductCategoriesProvider).value;
+    final cats = menu?.categories ?? const [];
+    final suggested = menu?.suggested ?? const [];
     final ok = _name.text.trim().isNotEmpty && _images.isNotEmpty;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(padding: const EdgeInsets.only(top: Space.sm, bottom: Space.xs), child: Text('Add to ${theme.itemsLabel.toLowerCase()}', style: t.headlineSmall)),
@@ -242,16 +274,40 @@ class _AddProductSheetState extends ConsumerState<_AddProductSheet> {
       const SizedBox(height: Space.md),
       Row(children: [
         Expanded(
-          child: DropdownButtonFormField<int?>(
-            value: cats.any((c) => toInt(c['id']) == _categoryId) ? _categoryId : null,
-            decoration: const InputDecoration(labelText: 'Category'),
-            items: [const DropdownMenuItem<int?>(value: null, child: Text('None')), for (final c in cats) DropdownMenuItem<int?>(value: toInt(c['id']), child: Text(toStr(c['name']) ?? ''))],
-            onChanged: (v) => setState(() => _categoryId = v),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(Radii.md),
+            onTap: () => _pickCategory(cats),
+            child: InputDecorator(
+              decoration: const InputDecoration(labelText: 'Category', suffixIcon: Icon(LucideIcons.chevronDown, size: 18)),
+              child: Text(_selectedCategoryName(cats) ?? 'None', style: TextStyle(fontSize: 16, color: _categoryId == null ? AppColors.slate500 : AppColors.slate900)),
+            ),
           ),
         ),
         const SizedBox(width: Space.sm),
         IconButton.filledTonal(onPressed: _addCategory, icon: const Icon(LucideIcons.plus, size: 18), tooltip: 'New category'),
       ]),
+      if (suggested.isNotEmpty) ...[
+        const SizedBox(height: Space.sm),
+        Text('Suggested for ${theme.label.toLowerCase()}', style: t.labelSmall?.copyWith(color: AppColors.slate500)),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final name in suggested)
+              ActionChip(
+                avatar: Icon(LucideIcons.plus, size: 13, color: theme.accent),
+                label: Text(name),
+                labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: theme.accent),
+                backgroundColor: theme.accentSoft,
+                side: BorderSide(color: theme.accent.withValues(alpha: 0.25)),
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                onPressed: () => _useCategory(name),
+              ),
+          ],
+        ),
+      ],
       const SizedBox(height: Space.md),
       TextField(controller: _price, keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly], decoration: InputDecoration(labelText: 'Price (${m?.currency ?? '₹'})', helperText: 'Shown on the counter')),
       const SizedBox(height: Space.md),

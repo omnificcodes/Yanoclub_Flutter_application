@@ -68,4 +68,4 @@ final merchantRewardsMenuProvider = FutureProvider<RewardsMenu>((ref) => merchan
 final merchantRewardRulesProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) => merchantRepo(ref).rewardRules());
 final merchantCashbackTemplatesProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) => merchantRepo(ref).cashbackTemplates());
 final merchantProductsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) => merchantRepo(ref).products());
-final merchantProductCategoriesProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) => merchantRepo(ref).productCategories());
+final merchantProductCategoriesProvider = FutureProvider.autoDispose<ProductCategoryMenu>((ref) => merchantRepo(ref).productCategoryMenu());

@@ -475,7 +475,14 @@ class MerchantRepository {
   Future<void> deleteCashback(int id) => _api.delete('/owner/cashbacks/$id');
 
   Future<List<Map<String, dynamic>>> products() async => listOfMaps((await _api.get('/owner/products-services/manage'))['data']);
-  Future<List<Map<String, dynamic>>> productCategories() async => listOfMaps((await _api.get('/owner/products-services/categories'))['data']);
+  Future<List<Map<String, dynamic>>> productCategories() async => (await productCategoryMenu()).categories;
+
+  /// The shop's own categories plus industry-based suggestions (names only;
+  /// a suggestion becomes a real category when the owner picks it).
+  Future<ProductCategoryMenu> productCategoryMenu() async {
+    final r = await _api.get('/owner/products-services/categories');
+    return ProductCategoryMenu(categories: listOfMaps(r['data']), suggested: [for (final s in (r['suggested'] as List? ?? const [])) s.toString()]);
+  }
   Future<Map<String, dynamic>> createProductCategory(String name) async => mapOf((await _api.post('/owner/products-services/categories', data: {'name': name}))['data']);
 
   /// Multipart: the web form requires at least one image.
@@ -516,4 +523,10 @@ class MerchantRepository {
 
   Future<String> assignCashback({required int customerId, required int cashbackId}) async =>
       toStr((await _api.post('/assign-cashback', data: {'key': key, 'customer_id': customerId, 'cashback_id': cashbackId}))['message']) ?? 'Cashback assigned.';
+}
+
+class ProductCategoryMenu {
+  const ProductCategoryMenu({required this.categories, required this.suggested});
+  final List<Map<String, dynamic>> categories;
+  final List<String> suggested;
 }
