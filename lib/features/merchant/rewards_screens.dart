@@ -9,11 +9,14 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/motion.dart';
 import '../../core/widgets/skeleton.dart';
 import '../../core/widgets/states.dart';
 import '../auth/session_controller.dart';
 import '../stamp_cards/stamp_card_widgets.dart';
+import 'industry.dart';
 import 'merchant_providers.dart';
+import 'points_cashback.dart';
 
 class MerchantRewardsScreen extends ConsumerStatefulWidget {
   const MerchantRewardsScreen({super.key});
@@ -28,6 +31,7 @@ class _MerchantRewardsScreenState extends ConsumerState<MerchantRewardsScreen> {
   Widget build(BuildContext context) {
     final m = ref.watch(sessionProvider).value?.merchant;
     final canManage = m?.can('manage_rewards') ?? false;
+    final industry = IndustryTheme.of(m?.category);
     final stamps = ref.watch(merchantStampTemplatesProvider);
     final vouchers = ref.watch(merchantVouchersProvider);
     final t = Theme.of(context).textTheme;
@@ -38,19 +42,40 @@ class _MerchantRewardsScreenState extends ConsumerState<MerchantRewardsScreen> {
           ? Padding(padding: const EdgeInsets.only(bottom: 84), child: FloatingActionButton.extended(
               backgroundColor: AppColors.slate900,
               foregroundColor: Colors.white,
-              onPressed: () => _tab == 0 ? context.push('/merchant/rewards/new-stamp-card') : _pickVoucherType(context),
+              onPressed: () => switch (_tab) {
+                0 => context.push('/merchant/rewards/new-stamp-card'),
+                1 => _pickVoucherType(context),
+                2 => showAddCashbackSheet(context, ref),
+                _ => showAddRuleSheet(context, ref),
+              },
               icon: const Icon(LucideIcons.plus),
-              label: Text(_tab == 0 ? 'Stamp card' : 'Voucher'),
+              label: Text(const ['Stamp card', 'Voucher', 'Cashback', 'Earning rule'][_tab]),
             ))
           : null,
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
-          child: SegmentedButton<int>(
-            segments: const [ButtonSegment(value: 0, icon: Icon(LucideIcons.stamp, size: 16), label: Text('Stamp cards')), ButtonSegment(value: 1, icon: Icon(LucideIcons.ticket, size: 16), label: Text('Vouchers'))],
-            selected: {_tab},
-            onSelectionChanged: (s) => setState(() => _tab = s.first),
-            style: SegmentedButton.styleFrom(selectedBackgroundColor: AppColors.slate900, selectedForegroundColor: Colors.white, side: const BorderSide(color: AppColors.slate200)),
+          child: SizedBox(
+            height: 40,
+            child: ListView(scrollDirection: Axis.horizontal, children: [
+              for (final s in const [(0, LucideIcons.stamp, 'Stamps'), (1, LucideIcons.ticket, 'Vouchers'), (2, LucideIcons.banknote, 'Cashback'), (3, LucideIcons.coins, 'Points')])
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    avatar: Icon(s.$2, size: 15, color: _tab == s.$1 ? Colors.white : AppColors.slate600),
+                    label: Text(s.$3),
+                    selected: _tab == s.$1,
+                    showCheckmark: false,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    labelPadding: const EdgeInsets.only(left: 2, right: 2),
+                    selectedColor: AppColors.slate900,
+                    labelStyle: TextStyle(color: _tab == s.$1 ? Colors.white : AppColors.slate700, fontWeight: FontWeight.w700, fontSize: 13),
+                    side: BorderSide(color: _tab == s.$1 ? AppColors.slate900 : AppColors.slate200),
+                    onSelected: (_) => setState(() => _tab = s.$1),
+                  ),
+                ),
+            ]),
           ),
         ),
         if (!canManage)
@@ -59,7 +84,11 @@ class _MerchantRewardsScreenState extends ConsumerState<MerchantRewardsScreen> {
             child: Container(padding: const EdgeInsets.all(Space.md), decoration: BoxDecoration(color: AppColors.infoSoft, borderRadius: BorderRadius.circular(Radii.md)), child: Row(children: [const Icon(LucideIcons.info, size: 18, color: AppColors.blueDeep), const SizedBox(width: 8), Expanded(child: Text('Staff can stamp and redeem at the counter. The owner manages campaigns.', style: t.bodySmall?.copyWith(color: AppColors.slate700)))])),
           ),
         Expanded(
-          child: _tab == 0
+          child: _tab == 2
+              ? CashbackPanel(canManage: canManage)
+              : _tab == 3
+              ? PointsPanel(canManage: canManage)
+              : _tab == 0
               ? RefreshIndicator(
                   color: AppColors.blue,
                   onRefresh: () => ref.refresh(merchantStampTemplatesProvider.future).then((_) {}).catchError((_) {}),
@@ -67,7 +96,7 @@ class _MerchantRewardsScreenState extends ConsumerState<MerchantRewardsScreen> {
                     loading: () => const SkeletonList(count: 3, height: 160),
                     error: (e, _) => ListView(children: [ErrorState(error: e, onRetry: () => ref.invalidate(merchantStampTemplatesProvider))]),
                     data: (list) => list.isEmpty
-                        ? ListView(children: [EmptyState(icon: LucideIcons.stamp, title: 'No stamp cards', message: canManage ? 'Create one: "Buy 8 coffees, get 1 free". Customers see it on your shop page.' : 'The owner has not created a stamp card yet.')])
+                        ? ListView(children: [EmptyState(icon: industry.stampIcon, title: 'No stamp cards', message: canManage ? 'Create one: "${industry.presets.first.name}: ${industry.presets.first.reward}". Customers see it on your shop page.' : 'The owner has not created a stamp card yet.')])
                         : ListView.separated(
                             physics: const AlwaysScrollableScrollPhysics(),
                             padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 120),
@@ -80,6 +109,7 @@ class _MerchantRewardsScreenState extends ConsumerState<MerchantRewardsScreen> {
                                 total: toInt(c['total_stamps']),
                                 filled: 0,
                                 preview: true,
+                                stampIcon: industry.stampIcon,
                                 finalReward: toStr(c['final_reward']),
                                 milestones: listOfMaps(c['milestones']).map((m) => (count: toInt(m['count']), reward: toStr(m['reward_text'] ?? m['reward']) ?? '')).toList(),
                                 trailing: canManage
@@ -226,12 +256,42 @@ class _CreateStampCardScreenState extends ConsumerState<CreateStampCardScreen> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final ok = _name.text.trim().isNotEmpty && _reward.text.trim().isNotEmpty;
+    final industry = IndustryTheme.of(ref.watch(sessionProvider).value?.merchant?.category);
     return Scaffold(
       appBar: AppBar(title: const Text('New stamp card')),
       body: ListView(
         padding: const EdgeInsets.all(Space.page),
         children: [
-          StampCardTile(name: _name.text.isEmpty ? 'Card name' : _name.text, total: _total, filled: 3, finalReward: _reward.text.isEmpty ? null : _reward.text, preview: true, milestones: _milestones.where((m) => m.count.text.isNotEmpty).map((m) => (count: int.tryParse(m.count.text) ?? 0, reward: m.reward.text)).toList()),
+          if (_name.text.isEmpty && _reward.text.isEmpty) ...[
+            Text('Quick start for ${industry.label.toLowerCase()}', style: t.labelLarge?.copyWith(color: AppColors.slate600)),
+            const SizedBox(height: Space.sm),
+            SizedBox(
+              height: 92,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: industry.presets.length,
+                separatorBuilder: (_, __) => const SizedBox(width: Space.sm),
+                itemBuilder: (_, i) {
+                  final p = industry.presets[i];
+                  return PressScale(
+                    onTap: () => setState(() { _name.text = p.name; _reward.text = p.reward; _total = p.total; }),
+                    child: Container(
+                      width: 170,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: industry.accentSoft, borderRadius: BorderRadius.circular(Radii.md), border: Border.all(color: industry.accent.withValues(alpha: 0.25))),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Row(children: [Icon(industry.stampIcon, size: 15, color: industry.accent), const SizedBox(width: 6), Expanded(child: Text(p.name, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: industry.accent), maxLines: 1, overflow: TextOverflow.ellipsis))]),
+                        const SizedBox(height: 4),
+                        Text('${p.total} stamps · ${p.reward}', style: t.bodySmall?.copyWith(color: AppColors.slate600), maxLines: 2, overflow: TextOverflow.ellipsis),
+                      ]),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: Space.lg),
+          ],
+          StampCardTile(stampIcon: industry.stampIcon, name: _name.text.isEmpty ? 'Card name' : _name.text, total: _total, filled: 3, finalReward: _reward.text.isEmpty ? null : _reward.text, preview: true, milestones: _milestones.where((m) => m.count.text.isNotEmpty).map((m) => (count: int.tryParse(m.count.text) ?? 0, reward: m.reward.text)).toList()),
           const SizedBox(height: Space.xl),
           if (_error != null) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: InlineError(error: ApiException(_error!))),
           TextField(controller: _name, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(labelText: 'Campaign name', hintText: 'e.g. Coffee Club'), onChanged: (_) => setState(() {})),

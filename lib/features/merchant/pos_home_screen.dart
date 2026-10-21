@@ -12,6 +12,7 @@ import '../../core/widgets/skeleton.dart';
 import '../../core/widgets/states.dart';
 import '../../shared/repositories/merchant_repository.dart';
 import '../auth/session_controller.dart';
+import 'industry.dart';
 import 'merchant_providers.dart';
 import 'transactions_screen.dart';
 
@@ -26,6 +27,7 @@ class PosHomeScreen extends ConsumerWidget {
     final recent = ref.watch(recentCustomersProvider);
     final t = Theme.of(context).textTheme;
     if (m == null) return const SizedBox.shrink();
+    final industry = IndustryTheme.of(m.category);
 
     return Scaffold(
       backgroundColor: const Color(0xFF0B1220),
@@ -39,7 +41,7 @@ class PosHomeScreen extends ConsumerWidget {
             SliverToBoxAdapter(
               child: Stack(
                 children: [
-                  const Positioned.fill(child: GlowBlobs(color: AppColors.cyan)),
+                  Positioned.fill(child: GlowBlobs(color: m.category == null ? AppColors.cyan : industry.accent)),
                   SafeArea(
                     bottom: false,
                     child: Padding(
@@ -56,7 +58,7 @@ class PosHomeScreen extends ConsumerWidget {
                             const SizedBox(width: Space.md),
                             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(m.businessName, style: t.titleMedium?.copyWith(color: Colors.white, fontSize: 17), maxLines: 1, overflow: TextOverflow.ellipsis),
-                              Text('${session!.name} · ${m.isOwner ? 'Owner' : 'Staff'}', style: t.bodySmall?.copyWith(color: Colors.white54)),
+                              Text('${session!.name} · ${m.isOwner ? 'Owner' : 'Staff'}${m.category == null ? '' : ' · ${industry.label}'}', style: t.bodySmall?.copyWith(color: Colors.white54), maxLines: 1, overflow: TextOverflow.ellipsis),
                             ])),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

@@ -94,6 +94,28 @@ class AuthRepository {
     return OtpVerifyResult(token: toStr(r['token']));
   }
 
+  /// Registers a shop owner through the existing /api/signup contract
+  /// (`industry` is the business display name on the backend).
+  Future<OtpVerifyResult> registerBusiness({
+    required String businessName,
+    required String ownerName,
+    required String email,
+    required String phone,
+    required String countryCode,
+    required String password,
+  }) async {
+    final r = await _api.post('/signup', data: {
+      'name': ownerName,
+      'email': email,
+      'phone': phone,
+      'country_code': countryCode,
+      'password': password,
+      'password_confirmation': password,
+      'industry': businessName,
+    }, noAuth: true);
+    return OtpVerifyResult(token: toStr(r['token']));
+  }
+
   Future<AppSession> me() async {
     final r = await _api.get('/mobile/me');
     return AppSession.fromJson(mapOf(r['data']));

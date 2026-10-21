@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/auth/auth_flow.dart';
+import '../features/auth/business_register_screen.dart';
 import '../features/auth/session_controller.dart';
 import '../features/customer/customer_screens.dart';
 import '../features/discovery/discovery_screens.dart';
@@ -43,6 +44,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/auth', pageBuilder: (c, s) => const MaterialPage(fullscreenDialog: true, child: AuthScreen())),
+      GoRoute(path: '/auth/register-business', pageBuilder: (c, s) => const MaterialPage(fullscreenDialog: true, child: BusinessRegisterScreen())),
 
       // ── Customer / guest ───────────────────────────────────────────────
       StatefulShellRoute.indexedStack(
@@ -81,6 +83,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/merchant/scan', pageBuilder: (c, s) => const MaterialPage(fullscreenDialog: true, child: ScanScreen())),
       GoRoute(path: '/merchant/customers/:id', builder: (c, s) => MerchantCustomerDetailScreen(customerId: int.tryParse(s.pathParameters['id'] ?? '') ?? 0)),
       GoRoute(path: '/merchant/rewards/new-stamp-card', builder: (c, s) => const CreateStampCardScreen()),
+      GoRoute(path: '/merchant/products', builder: (c, s) => const ProductsScreen()),
       GoRoute(path: '/merchant/rewards/new-voucher', builder: (c, s) => CreateVoucherScreen(scratch: s.uri.queryParameters['type'] == 'scratch')),
     ],
   );

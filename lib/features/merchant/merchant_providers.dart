@@ -44,6 +44,10 @@ void registerMerchantPrivateProviders() {
     merchantSettingsProvider,
     merchantCatalogProvider,
     merchantRewardsMenuProvider,
+    merchantRewardRulesProvider,
+    merchantCashbackTemplatesProvider,
+    merchantProductsProvider,
+    merchantProductCategoriesProvider,
     merchantClaimablesProvider,
     merchantCustomerStampsProvider,
     merchantCustomerActivityProvider,
@@ -61,3 +65,7 @@ void refreshAfterSale(WidgetRef ref, int customerId) {
 
 final merchantCatalogProvider = FutureProvider<Catalog>((ref) => merchantRepo(ref).catalog());
 final merchantRewardsMenuProvider = FutureProvider<RewardsMenu>((ref) => merchantRepo(ref).rewardsMenu());
+final merchantRewardRulesProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) => merchantRepo(ref).rewardRules());
+final merchantCashbackTemplatesProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) => merchantRepo(ref).cashbackTemplates());
+final merchantProductsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) => merchantRepo(ref).products());
+final merchantProductCategoriesProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) => merchantRepo(ref).productCategories());

@@ -452,6 +452,59 @@ class MerchantRepository {
   /// Named components (CGST / SGST…); the server stores their sum as the rate.
   Future<void> setTaxLines(List<TaxLine> lines) => _api.put('/owner/business-settings/tax', data: {'tax_lines': lines.map((l) => l.toJson()).toList()});
 
+  // ── Owner: industry, earning rules, cashback templates, products ─────────
+
+  Future<void> setIndustry(String slug) => _api.post('/owner/business/category', data: {'category': slug});
+
+  Future<List<Map<String, dynamic>>> rewardRules() async => listOfMaps(mapOf((await _api.get('/owner/reward-rules'))['data'])['rules']);
+
+  Future<Map<String, dynamic>> createRewardRule({required String name, required String rewardType, required double rewardValue, required double minPurchase, int? pointsValidity}) async =>
+      mapOf((await _api.post('/owner/reward-rules', data: {'name': name, 'reward_type': rewardType, 'reward_value': rewardValue, 'min_purchase_amount': minPurchase, if (pointsValidity != null) 'points_validity': pointsValidity, 'active': true}))['data']);
+
+  Future<void> toggleRewardRule(int id) => _api.patch('/owner/reward-rules/$id/toggle-status');
+  Future<void> deleteRewardRule(int id) => _api.delete('/owner/reward-rules/$id');
+
+  Future<void> updateRewardSettings({required int pointValue, required double valuePerPoint}) =>
+      _api.put('/owner/business-settings/reward', data: {'point_value': pointValue, 'value_per_point': valuePerPoint});
+
+  Future<List<Map<String, dynamic>>> cashbackTemplates() async => listOfMaps(mapOf((await _api.get('/owner/cashbacks'))['data'])['cashbacks']);
+
+  Future<Map<String, dynamic>> createCashback({required String name, required double value, required int validityDays, double? minimumPurchase, int? waitingDays}) async =>
+      mapOf((await _api.post('/owner/cashbacks', data: {'name': name, 'value': value, 'validity': validityDays, if (minimumPurchase != null) 'minimum_purchase_amount': minimumPurchase, if (waitingDays != null) 'waiting_days': waitingDays}))['data']);
+
+  Future<void> deleteCashback(int id) => _api.delete('/owner/cashbacks/$id');
+
+  Future<List<Map<String, dynamic>>> products() async => listOfMaps((await _api.get('/owner/products-services/manage'))['data']);
+  Future<List<Map<String, dynamic>>> productCategories() async => listOfMaps((await _api.get('/owner/products-services/categories'))['data']);
+  Future<Map<String, dynamic>> createProductCategory(String name) async => mapOf((await _api.post('/owner/products-services/categories', data: {'name': name}))['data']);
+
+  /// Multipart: the web form requires at least one image.
+  Future<Map<String, dynamic>> createProduct({
+    required String name,
+    required String type,
+    String? description,
+    int? categoryId,
+    int price = 0,
+    int requiredPoints = 0,
+    int requiredVisits = 0,
+    required List<({String filename, List<int> bytes})> images,
+  }) async {
+    final form = FormData.fromMap({
+      'name': name,
+      'type': type,
+      if (description != null && description.isNotEmpty) 'description': description,
+      if (categoryId != null) 'category_id': categoryId,
+      'required_price': price,
+      'required_points': requiredPoints,
+      'required_visits': requiredVisits,
+      'images': [for (final f in images) MultipartFile.fromBytes(f.bytes, filename: f.filename)],
+    });
+    return mapOf((await _api.post('/owner/products-services', data: form))['data']);
+  }
+
+  Future<void> toggleProduct(int id) => _api.patch('/owner/products-services/$id/toggle-status');
+  Future<void> deleteProduct(int id) => _api.delete('/owner/products-services/$id');
+
   // ── Counter catalogue & rewards ──────────────────────────────────────────
 
   Future<Catalog> catalog() async => Catalog.fromJson(mapOf((await _api.get('/mobile/merchant/catalog', query: {'key': key}))['data']));

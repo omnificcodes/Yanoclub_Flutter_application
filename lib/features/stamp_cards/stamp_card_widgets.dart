@@ -22,6 +22,7 @@ class StampCardTile extends StatelessWidget {
     this.onTap,
     this.trailing,
     this.animateLast = false,
+    this.stampIcon,
   });
 
   final String name;
@@ -38,6 +39,9 @@ class StampCardTile extends StatelessWidget {
 
   /// Pop the most recently earned stamp (after a successful server response).
   final bool animateLast;
+
+  /// Glyph shown on earned stamps (a coffee cup for cafes, scissors for salons).
+  final IconData? stampIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -93,7 +97,7 @@ class StampCardTile extends StatelessWidget {
                       final isFilled = n <= filled;
                       final milestone = milestones.where((m) => m.count == n).firstOrNull;
                       final isFinal = n == total;
-                      return _Stamp(size: size, filled: isFilled, isMilestone: milestone != null, isFinal: isFinal, number: n, pop: animateLast && n == filled);
+                      return _Stamp(size: size, filled: isFilled, isMilestone: milestone != null, isFinal: isFinal, number: n, pop: animateLast && n == filled, icon: stampIcon);
                     }),
                   );
                 }),
@@ -124,7 +128,8 @@ class StampCardTile extends StatelessWidget {
 }
 
 class _Stamp extends StatefulWidget {
-  const _Stamp({required this.size, required this.filled, required this.isMilestone, required this.isFinal, required this.number, required this.pop});
+  const _Stamp({required this.size, required this.filled, required this.isMilestone, required this.isFinal, required this.number, required this.pop, this.icon});
+  final IconData? icon;
   final double size;
   final bool filled;
   final bool isMilestone;
@@ -160,7 +165,7 @@ class _StampState extends State<_Stamp> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final icon = widget.isFinal ? LucideIcons.gift : (widget.isMilestone ? LucideIcons.star : LucideIcons.check);
+    final icon = widget.isFinal ? LucideIcons.gift : (widget.isMilestone ? LucideIcons.star : (widget.icon ?? LucideIcons.check));
     final child = Container(
       width: widget.size,
       height: widget.size,

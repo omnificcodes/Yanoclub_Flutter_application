@@ -13,6 +13,7 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/skeleton.dart';
 import '../../core/widgets/states.dart';
 import '../auth/session_controller.dart';
+import 'industry.dart';
 import 'merchant_providers.dart';
 import 'tax_sheet.dart';
 import '../../shared/repositories/merchant_repository.dart';
@@ -28,6 +29,7 @@ class MerchantShopScreen extends ConsumerWidget {
     final settings = ref.watch(merchantSettingsProvider);
     final t = Theme.of(context).textTheme;
     if (m == null) return const SizedBox.shrink();
+    final industry = IndustryTheme.of(m.category);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Shop')),
@@ -100,6 +102,20 @@ class MerchantShopScreen extends ConsumerWidget {
                         onTap: () => _editTax(context, ref, s),
                       ),
                       ListTile(
+                        leading: Icon(industry.icon, size: 20, color: industry.accent),
+                        title: const Text('Industry', style: TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: Text(m.category == null ? 'Not set · tap to personalise your POS' : industry.label, style: const TextStyle(color: AppColors.slate500, fontSize: 12)),
+                        trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
+                        onTap: () => _pickIndustry(context, ref, industry),
+                      ),
+                      ListTile(
+                        leading: const Icon(LucideIcons.package, size: 20),
+                        title: Text(industry.itemsLabel, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: const Text('What you sell at the counter and the rewards customers can redeem', style: TextStyle(color: AppColors.slate500, fontSize: 12)),
+                        trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
+                        onTap: () => context.push('/merchant/products'),
+                      ),
+                      ListTile(
                         leading: const Icon(LucideIcons.store, size: 20),
                         title: const Text('Preview my shop page', style: TextStyle(fontWeight: FontWeight.w600)),
                         trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
@@ -108,7 +124,7 @@ class MerchantShopScreen extends ConsumerWidget {
                       ListTile(
                         leading: const Icon(LucideIcons.externalLink, size: 20),
                         title: const Text('Full dashboard on the web', style: TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: const Text('Earning rules, location, logo, campaigns, WhatsApp', style: TextStyle(color: AppColors.slate500, fontSize: 12)),
+                        subtitle: const Text('Location, logo, campaigns, WhatsApp broadcasts', style: TextStyle(color: AppColors.slate500, fontSize: 12)),
                         trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
                         onTap: () => launchUrl(Uri.parse('${AppConfig.webBaseUrl}/owner/dashboard'), mode: LaunchMode.externalApplication),
                       ),
@@ -156,4 +172,47 @@ String _taxSummary(Map<String, dynamic> s) {
   final lines = listOfMaps(s['tax_lines']).map(TaxLine.fromJson).toList();
   if (lines.length > 1) return '${lines.map((l) => '${l.name} ${l.percentLabel}').join(' + ')} on itemised bills';
   return '${total % 1 == 0 ? total.toInt() : total}% added on itemised bills at the counter';
+}
+
+Future<void> _pickIndustry(BuildContext context, WidgetRef ref, IndustryTheme current) async {
+  final picked = await showAppSheet<IndustryTheme>(
+    context,
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(padding: const EdgeInsets.only(top: Space.sm, bottom: Space.xs), child: Text('Your industry', style: Theme.of(context).textTheme.headlineSmall)),
+      const Text('Sets the stamp icon, quick-start campaigns and wording across the POS.', style: TextStyle(color: AppColors.slate500)),
+      const SizedBox(height: Space.md),
+      GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 96),
+        itemCount: IndustryTheme.all.length,
+        itemBuilder: (_, i) {
+          final th = IndustryTheme.all[i];
+          final selected = th.slug == current.slug;
+          return InkWell(
+            borderRadius: BorderRadius.circular(Radii.lg),
+            onTap: () => Navigator.pop(context, th),
+            child: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(color: selected ? th.accentSoft : Colors.white, borderRadius: BorderRadius.circular(Radii.lg), border: Border.all(color: selected ? th.accent : AppColors.hairline, width: selected ? 1.6 : 1)),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(th.icon, color: th.accent, size: 22),
+                const SizedBox(height: 8),
+                Text(th.label, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: selected ? th.accent : AppColors.slate700, height: 1.15)),
+              ]),
+            ),
+          );
+        },
+      ),
+      const SizedBox(height: Space.md),
+    ]),
+  );
+  if (picked == null || picked.slug == current.slug) return;
+  try {
+    await ref.read(merchantRepositoryProvider)!.setIndustry(picked.slug);
+    await ref.read(sessionProvider.notifier).refresh();
+    if (context.mounted) showToast(context, 'Your POS is now set up for ${picked.label.toLowerCase()}.');
+  } on ApiException catch (e) {
+    if (context.mounted) showToast(context, e.message, error: true);
+  }
 }

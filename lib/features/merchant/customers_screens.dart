@@ -20,6 +20,7 @@ import '../../shared/repositories/merchant_repository.dart';
 import '../auth/session_controller.dart';
 import '../discovery/discovery_widgets.dart';
 import '../stamp_cards/stamp_card_widgets.dart';
+import 'industry.dart';
 import 'merchant_providers.dart';
 
 // ── Lookup sheet (phone search → register) ──────────────────────────────────
@@ -462,6 +463,7 @@ class _MerchantCustomerDetailScreenState extends ConsumerState<MerchantCustomerD
                         Padding(
                           padding: const EdgeInsets.only(bottom: Space.md),
                           child: StampCardTile(
+                            stampIcon: IndustryTheme.of(ref.watch(sessionProvider).value?.merchant?.category).stampIcon,
                             name: s.name,
                             total: s.totalStamps,
                             filled: s.filledStamps,

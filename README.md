@@ -75,13 +75,14 @@ lib/
     models/       AppSession, Shop/ShopDetail/Offer, Membership, CustomerStampCard, VoucherAssignment…
     repositories/ Auth, Discovery, Customer, Merchant — the only places that know API paths
   features/
-    auth/         session_controller (trusted session, DI graph), auth_flow (phone → OTP → name, password login)
+    auth/         session_controller (trusted session, DI graph), auth_flow (phone → OTP → name, password login), business_register_screen (industry picker → /api/signup)
     discovery/    location_controller, providers, home / explore / offers / search screens, shop detail
     customer/     rewards dashboard, my QR, activity, stamp cards, per-shop page, edit profile
     vouchers/     voucher list, detail with scratch-to-reveal
     stamp_cards/  StampCardTile
     profile/      profile tab (guest + signed in), sign-out, account deletion
-    merchant/     MerchantShell, POS home, new sale flow, scanner, customers + redemption, rewards (create stamp card / voucher), sales, shop
+    merchant/     MerchantShell, POS home, new sale flow, scanner, customers + redemption, rewards (stamp cards / vouchers / cashback / points rules), products & services, sales, shop
+                  industry.dart: IndustryTheme — per-category stamp glyph, accent, wording and quick-start stamp cards (business_category from the session)
     shell/        customer bottom navigation
 ```
 

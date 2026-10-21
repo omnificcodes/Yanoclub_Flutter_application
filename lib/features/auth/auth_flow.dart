@@ -297,6 +297,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         GradientButton(label: 'Send code', icon: LucideIcons.arrowRight, loading: _busy, onPressed: _phoneValid ? _sendOtp : null),
         const SizedBox(height: Space.lg),
         TextButton(onPressed: () => setState(() { _step = _Step.password; _error = null; }), child: const Text('Shop owner? Sign in with email & password')),
+        TextButton.icon(onPressed: () => context.push('/auth/register-business'), icon: const Icon(LucideIcons.store, size: 16), label: const Text('Register your business on YanoClub')),
         const SizedBox(height: Space.sm),
         Text('By continuing you agree to YanoClub\'s Terms and Privacy Policy.', textAlign: TextAlign.center, style: t.bodySmall?.copyWith(color: AppColors.slate400)),
       ],

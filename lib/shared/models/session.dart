@@ -80,7 +80,13 @@ class MerchantContext {
     required this.valuePerPoint,
     required this.staffRole,
     required this.permissions,
+    this.category,
+    this.categoryLabel,
   });
+
+  /// Industry slug (restaurant_cafe, salon_spa…) driving in-app personalisation.
+  final String? category;
+  final String? categoryLabel;
 
   final int businessId;
   final String businessKey;
@@ -103,5 +109,7 @@ class MerchantContext {
         valuePerPoint: toDouble(j['value_per_point']) ?? 0,
         staffRole: toStr(j['staff_role']) ?? 'staff',
         permissions: (j['permissions'] as List? ?? const []).map((e) => e.toString()).toList(),
+        category: toStr(j['category']),
+        categoryLabel: toStr(j['category_label']),
       );
 }

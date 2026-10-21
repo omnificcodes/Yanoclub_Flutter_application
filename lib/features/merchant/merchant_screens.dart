@@ -11,6 +11,7 @@ import 'merchant_providers.dart';
 
 export 'customers_screens.dart';
 export 'pos_home_screen.dart';
+export 'products_screen.dart';
 export 'rewards_screens.dart';
 export 'sale_screen.dart';
 export 'scan_screen.dart';
