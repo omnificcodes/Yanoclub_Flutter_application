@@ -10,6 +10,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/debouncer.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/motion.dart';
 import '../../core/widgets/skeleton.dart';
 import '../../core/widgets/states.dart';
 import '../../shared/models/shop.dart';
@@ -32,10 +33,12 @@ class HomeScreen extends ConsumerWidget {
     final session = ref.watch(sessionProvider).value;
     final loc = ref.watch(locationProvider);
     final t = Theme.of(context).textTheme;
+    final greeting = _greeting();
 
     return Scaffold(
       body: RefreshIndicator(
         color: AppColors.blue,
+        edgeOffset: 120,
         onRefresh: () async {
           ref.invalidate(nearbyShopsProvider);
           ref.invalidate(featuredOffersProvider);
@@ -47,35 +50,55 @@ class HomeScreen extends ConsumerWidget {
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
           slivers: [
+            // ── Hero ──────────────────────────────────────────────────────
             SliverToBoxAdapter(
-              child: Container(
-                decoration: const BoxDecoration(gradient: AppColors.brandGradient),
-                child: SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, Space.xxl),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    decoration: const BoxDecoration(gradient: AppColors.brandGradient, borderRadius: BorderRadius.vertical(bottom: Radius.circular(36))),
+                    child: Stack(
                       children: [
-                        Row(
-                          children: [
-                            const YanoLogo(height: 26, white: true),
-                            const Spacer(),
-                            _ProfileChip(session: session),
-                          ],
+                        const Positioned.fill(child: ClipRRect(borderRadius: BorderRadius.vertical(bottom: Radius.circular(36)), child: GlowBlobs())),
+                        SafeArea(
+                          bottom: false,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, 58),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(children: [const YanoLogo(height: 24, white: true), const Spacer(), _ProfileChip(session: session)]),
+                                const SizedBox(height: Space.xxl),
+                                FadeSlideIn(
+                                  child: Text(
+                                    session == null ? greeting : '$greeting, ${session.name.split(' ').first}',
+                                    maxLines: 1, overflow: TextOverflow.ellipsis, style: t.headlineMedium?.copyWith(color: Colors.white, fontSize: 27),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                FadeSlideIn(index: 1, child: Text('Earn rewards at the places you already love.', style: t.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.85)))),
+                                const SizedBox(height: Space.lg),
+                                const FadeSlideIn(index: 2, child: LocationBar(light: true)),
+                              ],
+                            ),
+                          ),
                         ),
-                        const SizedBox(height: Space.lg),
-                        const LocationBar(light: true),
-                        const SizedBox(height: Space.lg),
-                        SearchField(readOnly: true, onTap: () => context.push('/search')),
                       ],
                     ),
                   ),
-                ),
+                  // Search floats across the hero edge.
+                  Positioned(
+                    left: Space.page,
+                    right: Space.page,
+                    bottom: -26,
+                    child: FadeSlideIn(index: 3, child: SearchField(readOnly: true, elevated: true, onTap: () => context.push('/search'))),
+                  ),
+                ],
               ),
             ),
+            const SliverToBoxAdapter(child: SizedBox(height: 30)),
             const SliverToBoxAdapter(child: LocationNudge()),
-            // Categories
+            // ── Categories ────────────────────────────────────────────────
             SliverToBoxAdapter(
               child: cats.maybeWhen(
                 data: (c) => c.shop.where((x) => x.shops > 0).isEmpty
@@ -83,18 +106,46 @@ class HomeScreen extends ConsumerWidget {
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const SectionHeader(title: 'Browse by category'),
-                          CategoryChips(categories: c.shop, selected: null, showAll: false, onSelected: (s) => context.go('/explore?category=${s ?? ''}')),
+                          const SectionHeader(title: 'What are you looking for?'),
+                          CategoryTiles(categories: c.shop, onSelected: (s) => context.go('/explore?category=$s')),
                         ],
                       ),
                 orElse: () => const SizedBox.shrink(),
               ),
             ),
-            // Nearby shops
+            // ── Offers ────────────────────────────────────────────────────
+            SliverToBoxAdapter(
+              child: offers.maybeWhen(
+                data: (p) => p.items.isEmpty
+                    ? const SizedBox.shrink()
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SectionHeader(title: 'Offers right now', subtitle: 'Fresh from shops on YanoClub', actionLabel: 'All offers', onAction: () => context.go('/offers')),
+                          SizedBox(
+                            height: 200,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(horizontal: Space.page),
+                              itemCount: p.items.length,
+                              separatorBuilder: (_, __) => const SizedBox(width: Space.md),
+                              itemBuilder: (_, i) => OfferCard(offer: p.items[i], width: 290, height: 200, index: i),
+                            ),
+                          ),
+                        ],
+                      ),
+                loading: () => Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.page, Space.xxl, Space.page, 0),
+                  child: Row(children: const [Expanded(child: SkeletonCard(height: 180)), SizedBox(width: Space.md), Expanded(child: SkeletonCard(height: 180))]),
+                ),
+                orElse: () => const SizedBox.shrink(),
+              ),
+            ),
+            // ── Nearby shops ──────────────────────────────────────────────
             SliverToBoxAdapter(
               child: SectionHeader(
                 title: loc.hasPoint ? 'Nearby shops' : 'Shops on YanoClub',
-                subtitle: loc.hasPoint ? 'Closest first' : 'Set a location to sort by distance',
+                subtitle: loc.hasPoint ? 'Closest to you first' : 'Set a location to sort by distance',
                 actionLabel: 'See all',
                 onAction: () => context.go('/explore'),
               ),
@@ -109,50 +160,27 @@ class HomeScreen extends ConsumerWidget {
                       sliver: SliverList.separated(
                         itemCount: p.items.length.clamp(0, 6),
                         separatorBuilder: (_, __) => const SizedBox(height: Space.md),
-                        itemBuilder: (_, i) => ShopCard(shop: p.items[i]),
+                        itemBuilder: (_, i) => ShopCard(shop: p.items[i], index: i),
                       ),
                     ),
             ),
-            // Offers
-            SliverToBoxAdapter(
-              child: offers.maybeWhen(
-                data: (p) => p.items.isEmpty
-                    ? const SizedBox.shrink()
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SectionHeader(title: 'Offers right now', subtitle: 'From shops on YanoClub', actionLabel: 'All offers', onAction: () => context.go('/offers')),
-                          SizedBox(
-                            height: 262,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              padding: const EdgeInsets.symmetric(horizontal: Space.page),
-                              itemCount: p.items.length,
-                              separatorBuilder: (_, __) => const SizedBox(width: Space.md),
-                              itemBuilder: (_, i) => OfferCard(offer: p.items[i], width: 250),
-                            ),
-                          ),
-                        ],
-                      ),
-                loading: () => Padding(
-                  padding: const EdgeInsets.fromLTRB(Space.page, Space.xxl, Space.page, 0),
-                  child: Row(children: const [Expanded(child: SkeletonCard(height: 200)), SizedBox(width: Space.md), Expanded(child: SkeletonCard(height: 200))]),
-                ),
-                orElse: () => const SizedBox.shrink(),
-              ),
-            ),
             SliverToBoxAdapter(
               child: session == null
-                  ? Padding(
-                      padding: const EdgeInsets.fromLTRB(Space.page, Space.xxxl, Space.page, Space.xxl),
-                      child: _JoinCard(t: t),
-                    )
-                  : const SizedBox(height: Space.xxl),
+                  ? Padding(padding: const EdgeInsets.fromLTRB(Space.page, Space.xxxl, Space.page, 0), child: _JoinCard(t: t))
+                  : const SizedBox.shrink(),
             ),
+            const SliverToBoxAdapter(child: SizedBox(height: 120)),
           ],
         ),
       ),
     );
+  }
+
+  static String _greeting() {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
   }
 }
 
@@ -163,16 +191,13 @@ class _ProfileChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = session?.name as String?;
-    return InkWell(
-      borderRadius: BorderRadius.circular(Radii.pill),
+    return PressScale(
       onTap: () => session == null ? context.push('/auth') : context.go('/profile'),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(Radii.pill), border: Border.all(color: Colors.white.withValues(alpha: 0.35))),
+        padding: const EdgeInsets.fromLTRB(6, 6, 14, 6),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(999), border: Border.all(color: Colors.white.withValues(alpha: 0.35))),
         child: Row(children: [
-          session == null
-              ? const Icon(LucideIcons.circleUser, color: Colors.white, size: 22)
-              : Avatar(url: session.avatar as String?, name: name, size: 24, radius: 12),
+          session == null ? const Icon(LucideIcons.circleUser, color: Colors.white, size: 22) : Avatar(url: session.avatar as String?, name: name, size: 24, radius: 12),
           const SizedBox(width: 8),
           Text(session == null ? 'Sign in' : (name ?? '').split(' ').first, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
         ]),
@@ -188,20 +213,23 @@ class _JoinCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(Space.xl),
+      padding: const EdgeInsets.all(Space.xxl),
       decoration: BoxDecoration(color: AppColors.slate900, borderRadius: BorderRadius.circular(Radii.xl)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Pill('Free to join', color: Color(0x3305D4A0), textColor: AppColors.mint, icon: LucideIcons.sparkles),
-          const SizedBox(height: Space.md),
-          Text('One account. Rewards at every shop.', style: t.titleLarge?.copyWith(color: Colors.white)),
-          const SizedBox(height: 6),
-          Text('Earn points, collect stamps and scratch cards wherever you see YanoClub.', style: t.bodyMedium?.copyWith(color: Colors.white70)),
-          const SizedBox(height: Space.lg),
-          GradientButton(label: 'Join with mobile number', icon: LucideIcons.smartphone, onPressed: () => context.push('/auth'), height: 48),
-        ],
-      ),
+      child: Stack(children: [
+        const Positioned(right: -30, top: -30, child: Opacity(opacity: 0.12, child: Icon(LucideIcons.sparkles, size: 150, color: AppColors.mint))),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Pill('Free to join', color: Color(0x3305D4A0), textColor: AppColors.mint, icon: LucideIcons.sparkles),
+            const SizedBox(height: Space.md),
+            Text('One account.\nRewards at every shop.', style: t.headlineSmall?.copyWith(color: Colors.white, height: 1.15)),
+            const SizedBox(height: 8),
+            Text('Points, stamps and scratch cards wherever you see YanoClub.', style: t.bodyMedium?.copyWith(color: Colors.white60)),
+            const SizedBox(height: Space.xl),
+            GradientButton(label: 'Join with mobile number', icon: LucideIcons.smartphone, onPressed: () => context.push('/auth'), height: 50),
+          ],
+        ),
+      ]),
     );
   }
 }
@@ -326,7 +354,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               )
             else
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xxl),
+                padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 120),
                 sliver: SliverList.separated(
                   itemCount: s.items.length + (s.hasMore ? 1 : 0),
                   separatorBuilder: (_, __) => const SizedBox(height: Space.md),
@@ -428,7 +456,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         final offers = _offers?.items ?? const <Offer>[];
         if (shops.isEmpty && offers.isEmpty) return EmptyState(icon: LucideIcons.searchX, title: 'Nothing for "$q"', message: 'Check the spelling or try a broader word.');
         return ListView(
-          padding: const EdgeInsets.fromLTRB(Space.page, Space.sm, Space.page, Space.xxl),
+          padding: const EdgeInsets.fromLTRB(Space.page, Space.sm, Space.page, 120),
           children: [
             if (shops.isNotEmpty) ...[
               Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: Text('Shops', style: t.titleMedium)),
@@ -547,7 +575,7 @@ class _OffersScreenState extends ConsumerState<OffersScreen> {
               const SliverFillRemaining(hasScrollBody: false, child: EmptyState(icon: LucideIcons.badgePercent, title: 'No offers right now', message: 'Shops post offers here. Check back soon.'))
             else
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, Space.xxl),
+                padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, 120),
                 sliver: SliverList.separated(
                   itemCount: s.items.length + (s.hasMore ? 1 : 0),
                   separatorBuilder: (_, __) => const SizedBox(height: Space.lg),

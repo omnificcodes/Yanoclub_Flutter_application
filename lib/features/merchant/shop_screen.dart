@@ -37,7 +37,7 @@ class MerchantShopScreen extends ConsumerWidget {
         },
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xxxl),
+          padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 120),
           children: [
             SurfaceCard(
               child: Row(children: [

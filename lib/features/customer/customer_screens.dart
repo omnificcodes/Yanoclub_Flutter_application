@@ -9,6 +9,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/motion.dart';
 import '../../core/widgets/skeleton.dart';
 import '../../core/widgets/states.dart';
 import '../../shared/models/loyalty.dart';
@@ -51,7 +52,7 @@ class RewardsScreen extends ConsumerWidget {
           error: (e, _) => ListView(children: [ErrorState(error: e, onRetry: () => ref.invalidate(customerHomeProvider))]),
           data: (h) => ListView(
             physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-            padding: const EdgeInsets.fromLTRB(Space.page, Space.xs, Space.page, Space.xxxl),
+            padding: const EdgeInsets.fromLTRB(Space.page, Space.xs, Space.page, 120),
             children: [
               _WalletHero(home: h, name: session.name),
               const SizedBox(height: Space.lg),
@@ -69,7 +70,7 @@ class RewardsScreen extends ConsumerWidget {
                 OutlinedButton.icon(onPressed: () => context.push('/me/qr'), icon: const Icon(LucideIcons.qrCode, size: 18), label: const Text('Show my QR code')),
               ] else ...[
                 SectionHeader(title: 'Your shops', subtitle: 'Points are kept per shop', padding: const EdgeInsets.only(top: Space.xxl, bottom: Space.md)),
-                for (final m in h.businesses) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: _MembershipCard(m: m)),
+                for (var i = 0; i < h.businesses.length; i++) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: _MembershipCard(m: h.businesses[i], index: i + 1)),
               ],
 
               if (h.stampCards.isNotEmpty) ...[
@@ -103,66 +104,95 @@ class _WalletHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return Container(
-      padding: const EdgeInsets.all(Space.xl),
-      decoration: BoxDecoration(gradient: AppColors.brandGradient, borderRadius: BorderRadius.circular(Radii.xl), boxShadow: Shadows.raised),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Expanded(child: Text('Hi ${name.split(' ').first} 👋', style: t.titleMedium?.copyWith(color: Colors.white))),
-            const Icon(LucideIcons.sparkles, color: Colors.white70, size: 20),
+    return FadeSlideIn(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(Radii.xl),
+        child: Container(
+          decoration: const BoxDecoration(gradient: AppColors.brandGradient),
+          child: Stack(children: [
+            const Positioned.fill(child: GlowBlobs()),
+            Padding(
+              padding: const EdgeInsets.all(Space.xxl),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    const YanoLogo(height: 18, white: true),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(999)),
+                      child: Text('MEMBER', style: t.labelSmall?.copyWith(color: Colors.white, letterSpacing: 1.4, fontSize: 9.5)),
+                    ),
+                  ]),
+                  const SizedBox(height: Space.xxl),
+                  Text('TOTAL POINTS', style: t.labelSmall?.copyWith(color: Colors.white70, letterSpacing: 1.4, fontSize: 10)),
+                  const SizedBox(height: 2),
+                  CountUp(value: home.totalPoints, format: (v) => Fmt.points(v), style: t.displayMedium?.copyWith(color: Colors.white, fontSize: 52, height: 1)),
+                  const SizedBox(height: Space.lg),
+                  Row(children: [
+                    _glassStat(Fmt.plural(home.businessCount, 'shop'), LucideIcons.store),
+                    if (home.walletBalance > 0) ...[const SizedBox(width: 8), _glassStat('${Fmt.money(home.walletBalance)} cashback', LucideIcons.banknote)],
+                    const Spacer(),
+                    Text(name.split(' ').first, style: t.titleSmall?.copyWith(color: Colors.white)),
+                  ]),
+                ],
+              ),
+            ),
           ]),
-          const SizedBox(height: Space.lg),
-          Text('Total points', style: t.labelMedium?.copyWith(color: Colors.white70)),
-          Text(Fmt.points(home.totalPoints), style: t.displaySmall?.copyWith(color: Colors.white, fontSize: 44, height: 1.1)),
-          const SizedBox(height: Space.md),
-          Row(children: [
-            _heroStat('Shops', '${home.businessCount}'),
-            const SizedBox(width: Space.xl),
-            if (home.walletBalance > 0) _heroStat('Cashback wallet', Fmt.money(home.walletBalance)),
-          ]),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _heroStat(String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17)),
-        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600)),
-      ]);
+  Widget _glassStat(String label, IconData icon) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(999), border: Border.all(color: Colors.white24)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 13, color: Colors.white),
+          const SizedBox(width: 5),
+          Text(label, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+        ]),
+      );
 }
 
 class _MembershipCard extends StatelessWidget {
-  const _MembershipCard({required this.m});
+  const _MembershipCard({required this.m, this.index = 0});
   final Membership m;
+  final int index;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return SurfaceCard(
-      onTap: () => context.push('/me/shops/${m.businessId}'),
-      padding: const EdgeInsets.all(Space.md),
-      child: Row(children: [
-        Avatar(url: m.logo, name: m.name, size: 52, radius: 14),
-        const SizedBox(width: Space.md),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(m.name, style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-          const SizedBox(height: 2),
-          Text(
-            m.valuePerPoint > 0 ? 'Worth ${Fmt.money(m.pointsValue, currency: m.currency)}${m.wallet > 0 ? ' · ${Fmt.money(m.wallet, currency: m.currency)} cashback' : ''}' : (m.categoryLabel ?? 'Member'),
-            style: t.bodySmall?.copyWith(color: AppColors.slate500),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+    return FadeSlideIn(
+      index: index,
+      child: SurfaceCard(
+        onTap: () => context.push('/me/shops/${m.businessId}'),
+        padding: const EdgeInsets.all(14),
+        child: Row(children: [
+          Avatar(url: m.logo, name: m.name, size: 56, radius: 18),
+          const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(m.name, style: t.titleMedium?.copyWith(fontSize: 15.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 3),
+            Text(
+              m.valuePerPoint > 0 ? 'Worth ${Fmt.money(m.pointsValue, currency: m.currency)}${m.wallet > 0 ? ' · ${Fmt.money(m.wallet, currency: m.currency)} cashback' : ''}' : (m.categoryLabel ?? 'Member'),
+              style: t.bodySmall?.copyWith(color: AppColors.slate500),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ])),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(color: AppColors.infoSoft, borderRadius: BorderRadius.circular(14)),
+            child: Column(children: [
+              Text(Fmt.points(m.points), style: t.titleMedium?.copyWith(color: AppColors.blueDeep, fontSize: 17)),
+              Text('pts', style: t.labelSmall?.copyWith(color: AppColors.blueDeep, fontSize: 10)),
+            ]),
           ),
-        ])),
-        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text(Fmt.points(m.points), style: t.titleLarge?.copyWith(color: AppColors.blueDeep)),
-          Text('points', style: t.bodySmall?.copyWith(color: AppColors.slate400, fontSize: 11)),
         ]),
-        const SizedBox(width: 4),
-        const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
-      ]),
+      ),
     );
   }
 }
@@ -328,7 +358,7 @@ class ActivityScreen extends ConsumerWidget {
               ? ListView(children: const [EmptyState(icon: LucideIcons.history, title: 'No activity yet', message: 'Purchases, points and redemptions will show up here.')])
               : ListView.builder(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xxl),
+                  padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 120),
                   itemCount: items.length,
                   itemBuilder: (_, i) => ActivityRow(item: items[i]),
                 ),

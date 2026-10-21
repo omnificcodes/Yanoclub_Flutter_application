@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -13,26 +15,89 @@ class CustomerShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      extendBody: true,
       body: shell,
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: const Border(top: BorderSide(color: AppColors.slate100)),
-          boxShadow: [BoxShadow(color: AppColors.slate900.withValues(alpha: 0.04), blurRadius: 16, offset: const Offset(0, -4))],
-        ),
-        child: NavigationBar(
-          selectedIndex: shell.currentIndex,
-          onDestinationSelected: (i) {
-            Haptics.select();
-            shell.goBranch(i, initialLocation: i == shell.currentIndex);
-          },
-          destinations: const [
-            NavigationDestination(icon: Icon(LucideIcons.house), selectedIcon: Icon(LucideIcons.house), label: 'Home'),
-            NavigationDestination(icon: Icon(LucideIcons.compass), label: 'Explore'),
-            NavigationDestination(icon: Icon(LucideIcons.badgePercent), label: 'Offers'),
-            NavigationDestination(icon: Icon(LucideIcons.gift), label: 'Rewards'),
-            NavigationDestination(icon: Icon(LucideIcons.circleUser), label: 'Profile'),
-          ],
+      bottomNavigationBar: FloatingNavBar(
+        index: shell.currentIndex,
+        onTap: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        items: const [
+          NavItem(LucideIcons.house, 'Home'),
+          NavItem(LucideIcons.compass, 'Explore'),
+          NavItem(LucideIcons.badgePercent, 'Offers'),
+          NavItem(LucideIcons.gift, 'Rewards'),
+          NavItem(LucideIcons.circleUser, 'Profile'),
+        ],
+      ),
+    );
+  }
+}
+
+class NavItem {
+  const NavItem(this.icon, this.label);
+  final IconData icon;
+  final String label;
+}
+
+/// Floating frosted pill. Content scrolls underneath (Scaffold.extendBody).
+class FloatingNavBar extends StatelessWidget {
+  const FloatingNavBar({super.key, required this.index, required this.onTap, required this.items, this.dark = false});
+  final int index;
+  final ValueChanged<int> onTap;
+  final List<NavItem> items;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = dark ? const Color(0xF0111827) : Colors.white.withValues(alpha: 0.86);
+    final inactive = dark ? Colors.white54 : AppColors.slate400;
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            height: 72,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: dark ? Colors.white10 : Colors.white),
+              boxShadow: [BoxShadow(color: const Color(0xFF0F172A).withValues(alpha: 0.12), blurRadius: 30, offset: const Offset(0, 12))],
+            ),
+            child: Row(
+              children: [
+                for (var i = 0; i < items.length; i++)
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        Haptics.select();
+                        onTap(i);
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                        decoration: BoxDecoration(
+                          color: i == index ? (dark ? Colors.white.withValues(alpha: 0.10) : AppColors.blue.withValues(alpha: 0.10)) : Colors.transparent,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(items[i].icon, size: 20, color: i == index ? (dark ? Colors.white : AppColors.blueDeep) : inactive),
+                            const SizedBox(height: 3),
+                            Text(items[i].label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.2, color: i == index ? (dark ? Colors.white : AppColors.blueDeep) : inactive)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );

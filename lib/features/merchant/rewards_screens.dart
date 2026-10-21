@@ -70,7 +70,7 @@ class _MerchantRewardsScreenState extends ConsumerState<MerchantRewardsScreen> {
                         ? ListView(children: [EmptyState(icon: LucideIcons.stamp, title: 'No stamp cards', message: canManage ? 'Create one: "Buy 8 coffees, get 1 free". Customers see it on your shop page.' : 'The owner has not created a stamp card yet.')])
                         : ListView.separated(
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 96),
+                            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 120),
                             itemCount: list.length,
                             separatorBuilder: (_, __) => const SizedBox(height: Space.md),
                             itemBuilder: (_, i) {
@@ -112,7 +112,7 @@ class _MerchantRewardsScreenState extends ConsumerState<MerchantRewardsScreen> {
                         ? ListView(children: [EmptyState(icon: LucideIcons.ticket, title: 'No vouchers yet', message: canManage ? 'Create a gift voucher or a scratch card, then assign it to customers.' : 'The owner has not created vouchers yet.')])
                         : ListView.separated(
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 96),
+                            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 120),
                             itemCount: list.length,
                             separatorBuilder: (_, __) => const SizedBox(height: Space.sm),
                             itemBuilder: (_, i) => _VoucherTemplateRow(v: list[i], currency: m?.currency ?? '₹', canManage: canManage),

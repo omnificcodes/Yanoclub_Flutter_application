@@ -22,7 +22,7 @@ class ProfileScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xxxl),
+        padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 120),
         children: [
           if (session == null)
             SurfaceCard(

@@ -60,6 +60,7 @@ class AppColors {
   static const Color purple = Color(0xFF9333EA);
   static const Color amber = Color(0xFFF59E0B);
 
-  static const Color background = slate50;
+  static const Color background = Color(0xFFF5F7FB);
+  static const Color hairline = Color(0xFFE9EDF3);
   static const Color surface = Colors.white;
 }

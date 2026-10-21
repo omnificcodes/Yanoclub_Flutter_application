@@ -20,18 +20,21 @@ class Space {
 
 class Radii {
   Radii._();
-  static const double sm = 10;
-  static const double md = 14;
-  static const double lg = 18;
-  static const double xl = 24;
+  static const double sm = 12;
+  static const double md = 16;
+  static const double lg = 22;
+  static const double xl = 28;
   static const double pill = 999;
 }
 
 class Shadows {
   Shadows._();
+  /// Barely-there depth: a hairline border does most of the work.
   static List<BoxShadow> card = [
-    BoxShadow(color: AppColors.slate900.withValues(alpha: 0.05), blurRadius: 18, offset: const Offset(0, 6)),
-    BoxShadow(color: AppColors.slate900.withValues(alpha: 0.03), blurRadius: 2, offset: const Offset(0, 1)),
+    BoxShadow(color: const Color(0xFF0F172A).withValues(alpha: 0.035), blurRadius: 24, offset: const Offset(0, 8)),
+  ];
+  static List<BoxShadow> floating = [
+    BoxShadow(color: const Color(0xFF0F172A).withValues(alpha: 0.10), blurRadius: 30, offset: const Offset(0, 12)),
   ];
   static List<BoxShadow> raised = [
     BoxShadow(color: AppColors.blue.withValues(alpha: 0.22), blurRadius: 24, offset: const Offset(0, 10)),

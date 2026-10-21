@@ -265,7 +265,7 @@ class _MerchantCustomersScreenState extends ConsumerState<MerchantCustomersScree
                         : ListView.separated(
                             controller: _scroll,
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xxl),
+                            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 120),
                             itemCount: (_phoneHit != null ? 1 : visible.length) + (_more ? 1 : 0),
                             separatorBuilder: (_, __) => const SizedBox(height: Space.sm),
                             itemBuilder: (_, i) {
@@ -369,7 +369,7 @@ class _MerchantCustomerDetailScreenState extends ConsumerState<MerchantCustomerD
         },
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xxl),
+          padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 120),
           children: [
             claim.when(
               loading: () => const SkeletonCard(height: 120),

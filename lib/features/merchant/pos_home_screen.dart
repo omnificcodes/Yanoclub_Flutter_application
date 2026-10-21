@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/motion.dart';
 import '../../core/widgets/skeleton.dart';
 import '../../core/widgets/states.dart';
 import '../../shared/repositories/merchant_repository.dart';
@@ -27,73 +28,104 @@ class PosHomeScreen extends ConsumerWidget {
     if (m == null) return const SizedBox.shrink();
 
     return Scaffold(
+      backgroundColor: const Color(0xFF0B1220),
       body: RefreshIndicator(
         color: AppColors.blue,
         onRefresh: () => ref.refresh(merchantTransactionsProvider.future).then((_) {}).catchError((_) {}),
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
           slivers: [
+            // ── Dark hero ──────────────────────────────────────────────────
             SliverToBoxAdapter(
-              child: Container(
-                decoration: const BoxDecoration(color: AppColors.slate900),
-                child: SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, Space.xl),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(children: [
-                          Avatar(url: m.logo, name: m.businessName, size: 40, radius: 12),
-                          const SizedBox(width: Space.md),
-                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(m.businessName, style: t.titleMedium?.copyWith(color: Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
-                            Text('${session!.name} · ${m.isOwner ? 'Owner' : 'Staff'}', style: t.bodySmall?.copyWith(color: Colors.white60)),
-                          ])),
-                          const YanoLogo(height: 18, white: true),
-                        ]),
-                        const SizedBox(height: Space.xl),
-                        tx.when(
-                          loading: () => Row(children: const [Skeleton(width: 120, height: 36, radius: 8), SizedBox(width: 24), Skeleton(width: 80, height: 36, radius: 8)]),
-                          error: (_, __) => Text('Today\'s totals unavailable', style: t.bodySmall?.copyWith(color: Colors.white60)),
-                          data: (p) => Row(children: [
-                            _todayStat('Today\'s sales', Fmt.money(p.today.sales, currency: m.currency), t),
-                            const SizedBox(width: Space.xxl),
-                            _todayStat('Bills', '${p.today.count}', t),
-                            const SizedBox(width: Space.xxl),
-                            _todayStat('Points given', Fmt.points(p.today.points), t),
+              child: Stack(
+                children: [
+                  const Positioned.fill(child: GlowBlobs(color: AppColors.cyan)),
+                  SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, Space.xxl),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(children: [
+                            Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)),
+                              child: Avatar(url: m.logo, name: m.businessName, size: 42, radius: 12),
+                            ),
+                            const SizedBox(width: Space.md),
+                            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(m.businessName, style: t.titleMedium?.copyWith(color: Colors.white, fontSize: 17), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              Text('${session!.name} · ${m.isOwner ? 'Owner' : 'Staff'}', style: t.bodySmall?.copyWith(color: Colors.white54)),
+                            ])),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(999), border: Border.all(color: Colors.white12)),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                Container(width: 7, height: 7, decoration: const BoxDecoration(color: AppColors.mint, shape: BoxShape.circle)),
+                                const SizedBox(width: 6),
+                                const Text('Live', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
+                              ]),
+                            ),
                           ]),
-                        ),
-                      ],
+                          const SizedBox(height: Space.xxl),
+                          Text('TODAY', style: t.labelSmall?.copyWith(color: Colors.white38, letterSpacing: 1.4, fontSize: 10)),
+                          const SizedBox(height: 6),
+                          tx.when(
+                            loading: () => const Skeleton(width: 180, height: 44, radius: 10),
+                            error: (_, __) => Text('Totals unavailable', style: t.bodyMedium?.copyWith(color: Colors.white54)),
+                            data: (p) => Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                CountUp(value: p.today.sales, format: (v) => Fmt.money(v, currency: m.currency), style: t.displaySmall?.copyWith(color: Colors.white, fontSize: 42, height: 1)),
+                                const SizedBox(width: Space.lg),
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: Row(children: [
+                                    _miniStat('${p.today.count}', 'bills'),
+                                    const SizedBox(width: Space.lg),
+                                    _miniStat(Fmt.points(p.today.points), 'pts given'),
+                                  ]),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
+            // ── Light sheet with actions ──────────────────────────────────
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, 0),
+              child: Container(
+                decoration: const BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.vertical(top: Radius.circular(32))),
+                padding: const EdgeInsets.fromLTRB(Space.page, Space.xxl, Space.page, 0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    GradientButton(label: 'New sale', icon: LucideIcons.plus, height: 64, onPressed: () => context.push('/merchant/sale')),
+                    FadeSlideIn(child: GradientButton(label: 'New sale', icon: LucideIcons.plus, height: 64, onPressed: () => context.push('/merchant/sale'))),
                     const SizedBox(height: Space.md),
                     Row(children: [
-                      Expanded(child: _QuickAction(icon: LucideIcons.scanLine, label: 'Scan QR', onTap: () => context.push('/merchant/scan'))),
+                      Expanded(child: _QuickAction(index: 1, icon: LucideIcons.scanLine, label: 'Scan QR', color: AppColors.blueDeep, onTap: () => context.push('/merchant/scan'))),
                       const SizedBox(width: Space.md),
-                      Expanded(child: _QuickAction(icon: LucideIcons.search, label: 'Find customer', onTap: () => context.go('/merchant/customers'))),
+                      Expanded(child: _QuickAction(index: 2, icon: LucideIcons.search, label: 'Find', color: AppColors.purple, onTap: () => context.go('/merchant/customers'))),
                       const SizedBox(width: Space.md),
-                      Expanded(child: _QuickAction(icon: LucideIcons.gift, label: 'Redeem', onTap: () => context.go('/merchant/customers'))),
+                      Expanded(child: _QuickAction(index: 3, icon: LucideIcons.gift, label: 'Redeem', color: AppColors.voucherRed, onTap: () => context.go('/merchant/customers'))),
                     ]),
                   ],
                 ),
               ),
             ),
             if (recent.isNotEmpty) ...[
-              const SliverToBoxAdapter(child: SectionHeader(title: 'Served recently', padding: EdgeInsets.fromLTRB(Space.page, Space.xxl, Space.page, Space.sm))),
               SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 92,
+                child: Container(color: AppColors.background, child: const SectionHeader(title: 'Served recently', padding: EdgeInsets.fromLTRB(Space.page, Space.xxl, Space.page, Space.sm))),
+              ),
+              SliverToBoxAdapter(
+                child: Container(
+                  color: AppColors.background,
+                  height: 96,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: Space.page),
@@ -104,48 +136,56 @@ class PosHomeScreen extends ConsumerWidget {
                 ),
               ),
             ],
-            SliverToBoxAdapter(child: SectionHeader(title: 'Recent sales', actionLabel: 'All', onAction: () => context.go('/merchant/transactions'))),
+            SliverToBoxAdapter(child: Container(color: AppColors.background, child: SectionHeader(title: 'Recent sales', actionLabel: 'All', onAction: () => context.go('/merchant/transactions')))),
             tx.when(
-              loading: () => const SliverToBoxAdapter(child: SkeletonList(count: 3, height: 72, padding: EdgeInsets.symmetric(horizontal: Space.page))),
-              error: (e, _) => SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.symmetric(horizontal: Space.page), child: InlineError(error: e, onRetry: () => ref.invalidate(merchantTransactionsProvider)))),
+              loading: () => SliverToBoxAdapter(child: Container(color: AppColors.background, child: const SkeletonList(count: 3, height: 72, padding: EdgeInsets.symmetric(horizontal: Space.page)))),
+              error: (e, _) => SliverToBoxAdapter(child: Container(color: AppColors.background, padding: const EdgeInsets.symmetric(horizontal: Space.page), child: InlineError(error: e, onRetry: () => ref.invalidate(merchantTransactionsProvider)))),
               data: (p) => p.items.isEmpty
-                  ? const SliverToBoxAdapter(child: EmptyState(icon: LucideIcons.receipt, title: 'No sales yet', message: 'Tap New sale to record your first bill.', compact: true))
-                  : SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xxl),
-                      sliver: SliverList.separated(
-                        itemCount: p.items.length.clamp(0, 6),
-                        separatorBuilder: (_, __) => const SizedBox(height: Space.sm),
-                        itemBuilder: (_, i) => TransactionTile(tx: p.items[i], currency: p.currency),
+                  ? SliverToBoxAdapter(child: Container(color: AppColors.background, child: const EmptyState(icon: LucideIcons.receipt, title: 'No sales yet', message: 'Tap New sale to record your first bill.', compact: true)))
+                  : SliverToBoxAdapter(
+                      child: Container(
+                        color: AppColors.background,
+                        padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 0),
+                        child: Column(children: [
+                          for (var i = 0; i < p.items.length.clamp(0, 6); i++)
+                            Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: FadeSlideIn(index: i + 4, child: TransactionTile(tx: p.items[i], currency: p.currency))),
+                        ]),
                       ),
                     ),
             ),
+            SliverFillRemaining(hasScrollBody: false, child: Container(color: AppColors.background, height: 110)),
           ],
         ),
       ),
     );
   }
 
-  Widget _todayStat(String label, String value, TextTheme t) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(value, style: t.titleLarge?.copyWith(color: Colors.white)),
-        Text(label, style: t.bodySmall?.copyWith(color: Colors.white60)),
+  Widget _miniStat(String value, String label) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17, height: 1.1)),
+        Text(label, style: const TextStyle(color: Colors.white38, fontSize: 11, fontWeight: FontWeight.w600)),
       ]);
 }
 
 class _QuickAction extends StatelessWidget {
-  const _QuickAction({required this.icon, required this.label, required this.onTap});
+  const _QuickAction({required this.icon, required this.label, required this.onTap, required this.color, required this.index});
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final Color color;
+  final int index;
   @override
   Widget build(BuildContext context) {
-    return SurfaceCard(
-      onTap: onTap,
-      padding: const EdgeInsets.symmetric(vertical: Space.md),
-      child: Column(children: [
-        Icon(icon, color: AppColors.blueDeep, size: 24),
-        const SizedBox(height: 6),
-        Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.slate700)),
-      ]),
+    return FadeSlideIn(
+      index: index,
+      child: SurfaceCard(
+        onTap: onTap,
+        padding: const EdgeInsets.symmetric(vertical: Space.lg),
+        child: Column(children: [
+          IconBox(icon, color: color, size: 42),
+          const SizedBox(height: 8),
+          Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.slate700)),
+        ]),
+      ),
     );
   }
 }

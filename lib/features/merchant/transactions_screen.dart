@@ -148,7 +148,7 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
                         : ListView.separated(
                             controller: _scroll,
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xxl),
+                            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 120),
                             itemCount: _items.length + (_more ? 1 : 0),
                             separatorBuilder: (_, __) => const SizedBox(height: Space.sm),
                             itemBuilder: (_, i) => i < _items.length ? TransactionTile(tx: _items[i], currency: currency) : const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2))),

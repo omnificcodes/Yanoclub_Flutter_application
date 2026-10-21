@@ -6,8 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../core/theme/app_colors.dart';
-import '../../core/widgets/common.dart';
+import '../shell/customer_shell.dart';
 import 'merchant_providers.dart';
 
 export 'customers_screens.dart';
@@ -27,22 +26,18 @@ class MerchantShell extends ConsumerWidget {
     registerMerchantPrivateProviders();
     return Scaffold(
       body: shell,
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: AppColors.slate100))),
-        child: NavigationBar(
-          selectedIndex: shell.currentIndex,
-          onDestinationSelected: (i) {
-            Haptics.select();
-            shell.goBranch(i, initialLocation: i == shell.currentIndex);
-          },
-          destinations: const [
-            NavigationDestination(icon: Icon(LucideIcons.layoutGrid), label: 'POS'),
-            NavigationDestination(icon: Icon(LucideIcons.users), label: 'Customers'),
-            NavigationDestination(icon: Icon(LucideIcons.gift), label: 'Rewards'),
-            NavigationDestination(icon: Icon(LucideIcons.receipt), label: 'Sales'),
-            NavigationDestination(icon: Icon(LucideIcons.store), label: 'Shop'),
-          ],
-        ),
+      extendBody: true,
+      bottomNavigationBar: FloatingNavBar(
+        dark: true,
+        index: shell.currentIndex,
+        onTap: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        items: const [
+          NavItem(LucideIcons.layoutGrid, 'POS'),
+          NavItem(LucideIcons.users, 'Customers'),
+          NavItem(LucideIcons.gift, 'Rewards'),
+          NavItem(LucideIcons.receipt, 'Sales'),
+          NavItem(LucideIcons.store, 'Shop'),
+        ],
       ),
     );
   }

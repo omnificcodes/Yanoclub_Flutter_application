@@ -259,8 +259,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const YanoLogo(height: 44),
-        const SizedBox(height: Space.xxxl),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(gradient: AppColors.brandGradient, borderRadius: BorderRadius.circular(22), boxShadow: Shadows.raised),
+            child: const Icon(LucideIcons.smartphone, color: Colors.white, size: 28),
+          ),
+        ),
+        const SizedBox(height: Space.xxl),
         Text('Your mobile number', style: t.headlineMedium),
         const SizedBox(height: Space.sm),
         Text('We\'ll send a one-time code on WhatsApp or SMS. No password needed.', style: t.bodyMedium?.copyWith(color: AppColors.slate500)),

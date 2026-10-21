@@ -78,19 +78,19 @@ class SkeletonCard extends StatelessWidget {
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(Radii.lg), boxShadow: Shadows.card),
       child: Row(
         children: [
-          Skeleton(width: height - 24, height: height - 24, radius: Radii.md),
+          Skeleton(width: (height - 24).clamp(40, 84), height: height - 24, radius: Radii.md),
           const SizedBox(width: Space.md),
           Expanded(
             child: ClipRect(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisAlignment: MainAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Skeleton(width: 160, height: 14),
+                  const FractionallySizedBox(widthFactor: 0.8, child: Skeleton(height: 14)),
                   const SizedBox(height: 8),
-                  const Skeleton(width: 100, height: 11),
-                  if (height >= 100) ...const [SizedBox(height: 8), Skeleton(width: 200, height: 11)],
+                  const FractionallySizedBox(widthFactor: 0.5, child: Skeleton(height: 11)),
+                  if (height >= 100) ...const [SizedBox(height: 8), FractionallySizedBox(widthFactor: 0.95, child: Skeleton(height: 11))],
                 ],
               ),
             ),

@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
+import 'motion.dart';
 
 /// Haptics that never throw on platforms without a vibrator.
 class Haptics {
@@ -112,7 +113,7 @@ class SurfaceCard extends StatelessWidget {
     this.onTap,
     this.color = Colors.white,
     this.radius = Radii.lg,
-    this.border = false,
+    this.border = true,
     this.shadow = true,
   });
 
@@ -131,23 +132,18 @@ class SurfaceCard extends StatelessWidget {
         color: color,
         borderRadius: BorderRadius.circular(radius),
         boxShadow: shadow ? Shadows.card : null,
-        border: border ? Border.all(color: AppColors.slate200) : null,
+        border: border ? Border.all(color: AppColors.hairline) : null,
       ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap == null
-              ? null
-              : () {
-                  Haptics.select();
-                  onTap!();
-                },
-          borderRadius: BorderRadius.circular(radius),
-          child: Padding(padding: padding, child: child),
-        ),
-      ),
+      child: Padding(padding: padding, child: child),
     );
-    return box;
+    if (onTap == null) return box;
+    return PressScale(
+      onTap: () {
+        Haptics.select();
+        onTap!();
+      },
+      child: box,
+    );
   }
 }
 

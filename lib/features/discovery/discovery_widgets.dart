@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/motion.dart';
 import '../../shared/models/shop.dart';
 import 'location_controller.dart';
 
@@ -28,119 +29,187 @@ IconData categoryIcon(String? slug) => switch (slug) {
       _ => LucideIcons.store,
     };
 
-/// Horizontal shop card used in lists.
+/// Soft tint per category so tiles and placeholders feel curated, not generic.
+Color categoryTint(String? slug) => switch (slug) {
+      'restaurant_cafe' => const Color(0xFFFFF1E6),
+      'bakery' => const Color(0xFFFDF2F8),
+      'retail_shopping' => const Color(0xFFEEF2FF),
+      'grocery_supermarket' => const Color(0xFFECFDF5),
+      'salon_spa' => const Color(0xFFFCE7F3),
+      'fitness_gym' => const Color(0xFFE0F2FE),
+      'healthcare_clinic' => const Color(0xFFECFEFF),
+      'fashion_apparel' => const Color(0xFFF5F3FF),
+      'electronics' => const Color(0xFFF1F5F9),
+      'automotive' => const Color(0xFFF1F5F9),
+      'car_wash' => const Color(0xFFE0F2FE),
+      'education' => const Color(0xFFFEF9C3),
+      'hotel_hospitality' => const Color(0xFFFFF7ED),
+      _ => const Color(0xFFEFF6FF),
+    };
+
+Color categoryInk(String? slug) => switch (slug) {
+      'restaurant_cafe' => const Color(0xFFC2410C),
+      'bakery' => const Color(0xFFBE185D),
+      'retail_shopping' => const Color(0xFF4338CA),
+      'grocery_supermarket' => const Color(0xFF047857),
+      'salon_spa' => const Color(0xFFBE185D),
+      'fitness_gym' => const Color(0xFF0369A1),
+      'healthcare_clinic' => const Color(0xFF0E7490),
+      'fashion_apparel' => const Color(0xFF6D28D9),
+      'education' => const Color(0xFFA16207),
+      'hotel_hospitality' => const Color(0xFFC2410C),
+      _ => AppColors.blueDeep,
+    };
+
+/// Editorial shop card: generous logo, clear hierarchy, one hairline.
 class ShopCard extends StatelessWidget {
-  const ShopCard({super.key, required this.shop, this.compact = false});
+  const ShopCard({super.key, required this.shop, this.compact = false, this.index = 0});
   final Shop shop;
   final bool compact;
+  final int index;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final dist = Fmt.distance(shop.distanceKm);
     final rule = shop.headlineRule;
-    return SurfaceCard(
-      padding: const EdgeInsets.all(Space.md),
-      onTap: () => context.push('/shops/${shop.id}'),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          NetImage(url: shop.logo, width: compact ? 60 : 76, height: compact ? 60 : 76, radius: Radii.md, fallbackText: shop.name),
-          const SizedBox(width: Space.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final size = compact ? 64.0 : 84.0;
+    return FadeSlideIn(
+      index: index,
+      child: SurfaceCard(
+        padding: const EdgeInsets.all(14),
+        radius: Radii.xl,
+        onTap: () => context.push('/shops/${shop.id}'),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Stack(
               children: [
-                Row(
-                  children: [
-                    Expanded(child: Text(shop.name, style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    if (dist != null) ...[
-                      const SizedBox(width: 6),
-                      Pill(dist, icon: LucideIcons.navigation, color: AppColors.infoSoft, textColor: AppColors.blueDeep, small: true),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  [if (shop.categoryLabel != null) shop.categoryLabel!, if (shop.address != null && shop.address!.isNotEmpty) shop.address!].join(' · '),
-                  style: t.bodySmall?.copyWith(color: AppColors.slate500),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (!compact && shop.subtitle != null && shop.subtitle!.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(shop.subtitle!, style: t.bodySmall?.copyWith(color: AppColors.slate600), maxLines: 1, overflow: TextOverflow.ellipsis),
-                ],
-                const SizedBox(height: Space.sm),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    if (rule != null) Pill(rule.describe(shop.currency), icon: LucideIcons.coins, color: AppColors.successSoft, textColor: AppColors.success, small: true),
-                    if (shop.stampCards > 0) Pill(Fmt.plural(shop.stampCards, 'stamp card'), icon: LucideIcons.stamp, color: const Color(0xFFF3E8FF), textColor: AppColors.purple, small: true),
-                    if (shop.offers > 0) Pill(Fmt.plural(shop.offers, 'offer'), icon: LucideIcons.badgePercent, color: AppColors.warningSoft, textColor: AppColors.warning, small: true),
-                  ],
-                ),
+                shop.logo != null
+                    ? NetImage(url: shop.logo, width: size, height: size, radius: 20, fallbackText: shop.name)
+                    : Container(
+                        width: size,
+                        height: size,
+                        decoration: BoxDecoration(color: categoryTint(shop.category), borderRadius: BorderRadius.circular(20)),
+                        child: Icon(categoryIcon(shop.category), color: categoryInk(shop.category), size: size * 0.4),
+                      ),
+                if (dist != null)
+                  Positioned(
+                    left: 6,
+                    bottom: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(color: AppColors.slate900.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(8)),
+                      child: Text(dist, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                    ),
+                  ),
               ],
             ),
-          ),
-        ],
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(shop.name, style: t.titleMedium?.copyWith(fontSize: 16.5, letterSpacing: -0.3), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 3),
+                  Text(
+                    [if (shop.categoryLabel != null) shop.categoryLabel!, if (shop.address != null && shop.address!.isNotEmpty) shop.address!].join(' · '),
+                    style: t.bodySmall?.copyWith(color: AppColors.slate500),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (!compact && shop.subtitle != null && shop.subtitle!.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(shop.subtitle!, style: t.bodySmall?.copyWith(color: AppColors.slate600), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ],
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (rule != null) Pill(rule.describe(shop.currency), icon: LucideIcons.coins, color: AppColors.successSoft, textColor: AppColors.success, small: true),
+                      if (shop.stampCards > 0) Pill(Fmt.plural(shop.stampCards, 'stamp card'), icon: LucideIcons.stamp, color: const Color(0xFFF3E8FF), textColor: AppColors.purple, small: true),
+                      if (shop.offers > 0) Pill(Fmt.plural(shop.offers, 'offer'), icon: LucideIcons.badgePercent, color: AppColors.warningSoft, textColor: AppColors.warning, small: true),
+                      if (rule == null && shop.stampCards == 0 && shop.offers == 0) const Pill('On YanoClub', icon: LucideIcons.badgeCheck, small: true),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Padding(padding: EdgeInsets.only(top: 4), child: Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate300)),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// Large photo offer card.
+/// Immersive photo card with a gradient scrim and the shop badge inside the image.
 class OfferCard extends StatelessWidget {
-  const OfferCard({super.key, required this.offer, this.width});
+  const OfferCard({super.key, required this.offer, this.width, this.height = 190, this.index = 0});
   final Offer offer;
   final double? width;
+  final double height;
+  final int index;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return SizedBox(
-      width: width,
-      child: SurfaceCard(
-        padding: EdgeInsets.zero,
-        onTap: () => context.push('/offers/${offer.id}'),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Stack(
+    return FadeSlideIn(
+      index: index,
+      child: SizedBox(
+        width: width,
+        child: PressScale(
+          onTap: () {
+            Haptics.select();
+            context.push('/offers/${offer.id}');
+          },
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(Radii.xl),
+            child: Stack(
               children: [
-                NetImage(url: offer.image, height: 150, width: double.infinity, radius: 0, fallbackIcon: LucideIcons.badgePercent),
-                Positioned(
-                  left: 0, right: 0, bottom: 0,
-                  child: Container(
-                    height: 70,
-                    decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withValues(alpha: 0.45)])),
+                offer.image != null
+                    ? NetImage(url: offer.image, height: height, width: double.infinity, radius: 0, fallbackIcon: LucideIcons.badgePercent)
+                    : Container(height: height, width: double.infinity, decoration: const BoxDecoration(gradient: AppColors.brandGradient), child: const Center(child: Icon(LucideIcons.badgePercent, color: Colors.white54, size: 64))),
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0.35, 1], colors: [Colors.transparent, Colors.black.withValues(alpha: 0.72)]),
+                    ),
                   ),
                 ),
                 Positioned(
-                  left: 12, bottom: 10, right: 12,
-                  child: Row(children: [
-                    Avatar(url: offer.businessLogo, name: offer.businessName, size: 26, radius: 8),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(offer.businessName ?? '', style: t.labelMedium?.copyWith(color: Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                  ]),
+                  top: 12,
+                  left: 12,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
+                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(999)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Avatar(url: offer.businessLogo, name: offer.businessName, size: 22, radius: 11),
+                      const SizedBox(width: 6),
+                      Text(offer.businessName ?? '', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.slate900)),
+                    ]),
+                  ),
+                ),
+                Positioned(
+                  left: 14,
+                  right: 14,
+                  bottom: 14,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(offer.title, style: t.titleMedium?.copyWith(color: Colors.white, fontSize: 17, height: 1.2, letterSpacing: -0.3), maxLines: 2, overflow: TextOverflow.ellipsis),
+                      if (offer.description != null && offer.description!.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(offer.description!, style: t.bodySmall?.copyWith(color: Colors.white70), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ],
+                    ],
+                  ),
                 ),
               ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Space.md, Space.md, Space.md, Space.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(offer.title, style: t.titleMedium?.copyWith(fontSize: 15), maxLines: 2, overflow: TextOverflow.ellipsis),
-                  if (offer.description != null && offer.description!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(offer.description!, style: t.bodySmall?.copyWith(color: AppColors.slate500), maxLines: 2, overflow: TextOverflow.ellipsis),
-                  ],
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -166,16 +235,21 @@ class LocationBar extends ConsumerWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(loc.hasPoint ? LucideIcons.mapPinned : LucideIcons.mapPin, size: 18, color: light ? Colors.white : AppColors.blueDeep),
-            const SizedBox(width: 6),
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(color: light ? Colors.white.withValues(alpha: 0.18) : AppColors.infoSoft, borderRadius: BorderRadius.circular(11)),
+              child: Icon(loc.hasPoint ? LucideIcons.mapPinned : LucideIcons.mapPin, size: 17, color: light ? Colors.white : AppColors.blueDeep),
+            ),
+            const SizedBox(width: 10),
             Flexible(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('Shops near', style: t.labelSmall?.copyWith(color: sub, fontSize: 10.5)),
+                  Text('SHOPS NEAR', style: t.labelSmall?.copyWith(color: sub, fontSize: 9.5, letterSpacing: 1.2)),
                   Row(mainAxisSize: MainAxisSize.min, children: [
-                    Flexible(child: Text(loc.displayLabel, style: t.titleSmall?.copyWith(color: fg, fontSize: 14.5), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    Flexible(child: Text(loc.displayLabel, style: t.titleSmall?.copyWith(color: fg, fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis)),
                     Icon(LucideIcons.chevronDown, size: 16, color: fg),
                   ]),
                 ],
@@ -215,7 +289,6 @@ class _LocationSheetState extends ConsumerState<_LocationSheet> {
         Text('We only use your location while the app is open, to sort shops by distance. Nothing is stored on our servers.', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
         const SizedBox(height: Space.lg),
         SurfaceCard(
-          border: true,
           shadow: false,
           padding: const EdgeInsets.all(Space.md),
           onTap: () async {
@@ -293,17 +366,17 @@ class LocationNudge extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, 0),
       child: Container(
         padding: const EdgeInsets.all(Space.lg),
-        decoration: BoxDecoration(gradient: AppColors.brandGradientSoft, borderRadius: BorderRadius.circular(Radii.lg), border: Border.all(color: AppColors.blue.withValues(alpha: 0.15))),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(Radii.xl), border: Border.all(color: AppColors.hairline), boxShadow: Shadows.card),
         child: Row(children: [
-          const IconBox(LucideIcons.navigation, color: AppColors.blueDeep, background: Colors.white),
+          const IconBox(LucideIcons.navigation, color: AppColors.blueDeep),
           const SizedBox(width: Space.md),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('See shops closest to you', style: t.titleSmall),
-            Text('Turn on location to sort by distance.', style: t.bodySmall?.copyWith(color: AppColors.slate600)),
+            Text('Turn on location to sort by distance.', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
           ])),
           const SizedBox(width: Space.sm),
           FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(0, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.slate900, minimumSize: const Size(0, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
             onPressed: () => ref.read(locationProvider.notifier).request(),
             child: const Text('Turn on'),
           ),
@@ -314,7 +387,7 @@ class LocationNudge extends ConsumerWidget {
 }
 
 class SearchField extends StatelessWidget {
-  const SearchField({super.key, this.controller, this.hint = 'Search shops, cafes, salons…', this.onChanged, this.onTap, this.readOnly = false, this.autofocus = false, this.onClear});
+  const SearchField({super.key, this.controller, this.hint = 'Search shops, cafes, salons…', this.onChanged, this.onTap, this.readOnly = false, this.autofocus = false, this.onClear, this.elevated = false});
   final TextEditingController? controller;
   final String hint;
   final ValueChanged<String>? onChanged;
@@ -322,11 +395,17 @@ class SearchField extends StatelessWidget {
   final bool readOnly;
   final bool autofocus;
   final VoidCallback? onClear;
+  final bool elevated;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(Radii.md), boxShadow: Shadows.card),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(Radii.md),
+        border: Border.all(color: elevated ? Colors.white : AppColors.hairline),
+        boxShadow: elevated ? Shadows.floating : null,
+      ),
       child: TextField(
         controller: controller,
         readOnly: readOnly,
@@ -341,13 +420,14 @@ class SearchField extends StatelessWidget {
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.md), borderSide: BorderSide.none),
           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.md), borderSide: BorderSide.none),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.md), borderSide: const BorderSide(color: AppColors.blue, width: 1.4)),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
         ),
       ),
     );
   }
 }
 
+/// Category chips for filter rows (Explore).
 class CategoryChips extends StatelessWidget {
   const CategoryChips({super.key, required this.categories, required this.selected, required this.onSelected, this.showAll = true});
   final List<ShopCategory> categories;
@@ -386,7 +466,7 @@ class CategoryChips extends StatelessWidget {
           decoration: BoxDecoration(
             color: active ? AppColors.slate900 : Colors.white,
             borderRadius: BorderRadius.circular(Radii.pill),
-            border: Border.all(color: active ? AppColors.slate900 : AppColors.slate200),
+            border: Border.all(color: active ? AppColors.slate900 : AppColors.hairline),
           ),
           child: Row(children: [
             Icon(icon, size: 15, color: active ? Colors.white : AppColors.slate600),
@@ -394,6 +474,52 @@ class CategoryChips extends StatelessWidget {
             Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: active ? Colors.white : AppColors.slate700)),
           ]),
         ),
+      ),
+    );
+  }
+}
+
+/// Home: square tinted tiles, Swiggy-style category strip.
+class CategoryTiles extends StatelessWidget {
+  const CategoryTiles({super.key, required this.categories, required this.onSelected});
+  final List<ShopCategory> categories;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = categories.where((c) => c.shops > 0).toList();
+    return SizedBox(
+      height: 96,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: Space.page),
+        itemCount: items.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        itemBuilder: (_, i) {
+          final c = items[i];
+          return FadeSlideIn(
+            index: i,
+            child: PressScale(
+              onTap: () {
+                Haptics.select();
+                onSelected(c.slug);
+              },
+              child: SizedBox(
+                width: 76,
+                child: Column(children: [
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(color: categoryTint(c.slug), borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.white, width: 2), boxShadow: Shadows.card),
+                    child: Icon(categoryIcon(c.slug), color: categoryInk(c.slug), size: 26),
+                  ),
+                  const SizedBox(height: 7),
+                  Text(c.label.split(' & ').first, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.slate700), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ]),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
