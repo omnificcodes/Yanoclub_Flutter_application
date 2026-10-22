@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../features/auth/auth_flow.dart';
 import '../features/auth/business_register_screen.dart';
 import '../features/auth/session_controller.dart';
+import '../features/customer/balances_screen.dart';
 import '../features/customer/customer_screens.dart';
 import '../features/discovery/discovery_screens.dart';
 import '../features/discovery/shop_detail_screen.dart';
@@ -61,6 +62,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/offers/:id', builder: (c, s) => OfferDetailScreen(id: int.tryParse(s.pathParameters['id'] ?? '') ?? 0)),
       GoRoute(path: '/search', pageBuilder: (c, s) => const MaterialPage(fullscreenDialog: true, child: SearchScreen())),
       GoRoute(path: '/me/qr', builder: (c, s) => const MyQrScreen()),
+      GoRoute(path: '/me/points', builder: (c, s) => const BalancesScreen(kind: BalanceKind.points)),
+      GoRoute(path: '/me/cashback', builder: (c, s) => const BalancesScreen(kind: BalanceKind.cashback)),
       GoRoute(path: '/me/activity', builder: (c, s) => const ActivityScreen()),
       GoRoute(path: '/me/stamps', builder: (c, s) => const StampCardsScreen()),
       GoRoute(path: '/me/vouchers', builder: (c, s) => const VouchersScreen()),

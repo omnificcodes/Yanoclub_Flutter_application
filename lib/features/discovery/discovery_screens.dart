@@ -16,6 +16,7 @@ import '../../core/widgets/states.dart';
 import '../../shared/models/shop.dart';
 import '../../shared/repositories/discovery_repository.dart';
 import '../auth/session_controller.dart';
+import '../customer/balances_screen.dart';
 import 'discovery_providers.dart';
 import 'discovery_widgets.dart';
 import 'location_controller.dart';
@@ -77,6 +78,10 @@ class HomeScreen extends ConsumerWidget {
                                 ),
                                 const SizedBox(height: 4),
                                 FadeSlideIn(index: 1, child: Text('Earn rewards at the places you already love.', style: t.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.85)))),
+                                if (session != null && session.isCustomer) ...[
+                                  const SizedBox(height: Space.lg),
+                                  const FadeSlideIn(index: 2, child: HeroBalances()),
+                                ],
                                 const SizedBox(height: Space.lg),
                                 const FadeSlideIn(index: 2, child: LocationBar(light: true)),
                               ],
