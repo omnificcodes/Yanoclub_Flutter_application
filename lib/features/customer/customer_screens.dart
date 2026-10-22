@@ -126,13 +126,31 @@ class _WalletHero extends StatelessWidget {
                     ),
                   ]),
                   const SizedBox(height: Space.xxl),
-                  Text('TOTAL POINTS', style: t.labelSmall?.copyWith(color: Colors.white70, letterSpacing: 1.4, fontSize: 10)),
-                  const SizedBox(height: 2),
-                  CountUp(value: home.totalPoints, format: (v) => Fmt.points(v), style: t.displayMedium?.copyWith(color: Colors.white, fontSize: 52, height: 1)),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => context.push('/me/points'),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [Text('TOTAL POINTS', style: t.labelSmall?.copyWith(color: Colors.white70, letterSpacing: 1.4, fontSize: 10)), const SizedBox(width: 4), const Icon(LucideIcons.chevronRight, size: 12, color: Colors.white70)]),
+                          const SizedBox(height: 2),
+                          CountUp(value: home.totalPoints, format: (v) => Fmt.points(v), style: t.displayMedium?.copyWith(color: Colors.white, fontSize: 44, height: 1)),
+                        ]),
+                      ),
+                    ),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => context.push('/me/cashback'),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [Text('CASHBACK', style: t.labelSmall?.copyWith(color: Colors.white70, letterSpacing: 1.4, fontSize: 10)), const SizedBox(width: 4), const Icon(LucideIcons.chevronRight, size: 12, color: Colors.white70)]),
+                          const SizedBox(height: 2),
+                          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: CountUp(value: home.walletBalance, format: (v) => Fmt.money(v), style: t.displayMedium?.copyWith(color: Colors.white, fontSize: 44, height: 1))),
+                        ]),
+                      ),
+                    ),
+                  ]),
                   const SizedBox(height: Space.lg),
                   Row(children: [
                     _glassStat(Fmt.plural(home.businessCount, 'shop'), LucideIcons.store),
-                    if (home.walletBalance > 0) ...[const SizedBox(width: 8), _glassStat('${Fmt.money(home.walletBalance)} cashback', LucideIcons.banknote)],
                     const Spacer(),
                     Text(name.split(' ').first, style: t.titleSmall?.copyWith(color: Colors.white)),
                   ]),
