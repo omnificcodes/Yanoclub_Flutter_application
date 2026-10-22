@@ -334,7 +334,7 @@ class MyQrScreen extends ConsumerWidget {
                   loading: () => const SizedBox(width: 220, height: 220, child: Center(child: CircularProgressIndicator())),
                   error: (e, _) => SizedBox(width: 220, child: ErrorState(error: e, compact: true, onRetry: () => ref.invalidate(customerQrProvider))),
                   data: (q) => Column(children: [
-                    QrImageView(data: q.token, size: 220, backgroundColor: Colors.white, eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: AppColors.slate900), dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: AppColors.slate900)),
+                    Semantics(label: 'Your YanoClub membership QR code. Show it at the counter to earn rewards.', image: true, child: QrImageView(data: q.token, size: 220, backgroundColor: Colors.white, eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: AppColors.slate900), dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: AppColors.slate900))),
                     const SizedBox(height: Space.md),
                     Text(session?.name ?? '', style: t.titleMedium),
                     Text(session?.displayPhone ?? '', style: t.bodySmall?.copyWith(color: AppColors.slate500)),

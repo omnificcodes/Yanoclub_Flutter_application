@@ -9,6 +9,7 @@ import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/motion.dart';
 import '../../shared/models/shop.dart';
+import '../merchant/industry.dart';
 import 'location_controller.dart';
 
 IconData categoryIcon(String? slug) => switch (slug) {
@@ -29,37 +30,10 @@ IconData categoryIcon(String? slug) => switch (slug) {
       _ => LucideIcons.store,
     };
 
-/// Soft tint per category so tiles and placeholders feel curated, not generic.
-Color categoryTint(String? slug) => switch (slug) {
-      'restaurant_cafe' => const Color(0xFFFFF1E6),
-      'bakery' => const Color(0xFFFDF2F8),
-      'retail_shopping' => const Color(0xFFEEF2FF),
-      'grocery_supermarket' => const Color(0xFFECFDF5),
-      'salon_spa' => const Color(0xFFFCE7F3),
-      'fitness_gym' => const Color(0xFFE0F2FE),
-      'healthcare_clinic' => const Color(0xFFECFEFF),
-      'fashion_apparel' => const Color(0xFFF5F3FF),
-      'electronics' => const Color(0xFFF1F5F9),
-      'automotive' => const Color(0xFFF1F5F9),
-      'car_wash' => const Color(0xFFE0F2FE),
-      'education' => const Color(0xFFFEF9C3),
-      'hotel_hospitality' => const Color(0xFFFFF7ED),
-      _ => const Color(0xFFEFF6FF),
-    };
+/// Category colours come from the one industry palette shared with the merchant app.
+Color categoryTint(String? slug) => IndustryTheme.of(slug).accentSoft;
 
-Color categoryInk(String? slug) => switch (slug) {
-      'restaurant_cafe' => const Color(0xFFC2410C),
-      'bakery' => const Color(0xFFBE185D),
-      'retail_shopping' => const Color(0xFF4338CA),
-      'grocery_supermarket' => const Color(0xFF047857),
-      'salon_spa' => const Color(0xFFBE185D),
-      'fitness_gym' => const Color(0xFF0369A1),
-      'healthcare_clinic' => const Color(0xFF0E7490),
-      'fashion_apparel' => const Color(0xFF6D28D9),
-      'education' => const Color(0xFFA16207),
-      'hotel_hospitality' => const Color(0xFFC2410C),
-      _ => AppColors.blueDeep,
-    };
+Color categoryInk(String? slug) => IndustryTheme.of(slug).accent;
 
 /// Editorial shop card: generous logo, clear hierarchy, one hairline.
 class ShopCard extends StatelessWidget {

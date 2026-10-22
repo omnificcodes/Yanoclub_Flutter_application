@@ -33,6 +33,7 @@ class _FadeSlideInState extends State<FadeSlideIn> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.of(context).disableAnimations) return widget.child;
     return AnimatedBuilder(
       animation: _a,
       builder: (_, child) => Opacity(
@@ -69,7 +70,7 @@ class _PressScaleState extends State<PressScale> {
       onTap: widget.onTap,
       child: AnimatedScale(
         scale: _down ? widget.scale : 1,
-        duration: const Duration(milliseconds: 110),
+        duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 110),
         curve: Curves.easeOut,
         child: widget.child,
       ),
@@ -86,6 +87,7 @@ class CountUp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.of(context).disableAnimations) return Text(format?.call(value) ?? value.round().toString(), style: style);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: value.toDouble()),
       duration: const Duration(milliseconds: 900),

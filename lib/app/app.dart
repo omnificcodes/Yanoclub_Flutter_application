@@ -23,7 +23,11 @@ class YanoClubApp extends ConsumerWidget {
       builder: (context, child) {
         // Splash only while the stored session is being restored (sub-second).
         if (session.isLoading) return const _Splash();
-        return _PhoneFrame(child: child ?? const SizedBox.shrink());
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.85, maxScaleFactor: 1.3)),
+          child: _PhoneFrame(child: child ?? const SizedBox.shrink()),
+        );
       },
     );
   }

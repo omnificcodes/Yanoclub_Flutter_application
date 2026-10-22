@@ -329,7 +329,13 @@ class _MerchantCustomerDetailScreenState extends ConsumerState<MerchantCustomerD
     ref.invalidate(merchantTransactionsProvider);
   }
 
+  /// True while a reward action (stamp, redeem, cashback) is in flight. A second
+  /// tap during that window is ignored so one tap can never issue twice.
+  bool _acting = false;
+
   Future<void> _run(Future<String> Function() fn, {String? success}) async {
+    if (_acting) return;
+    setState(() => _acting = true);
     try {
       final msg = await fn();
       Haptics.success();
@@ -339,6 +345,8 @@ class _MerchantCustomerDetailScreenState extends ConsumerState<MerchantCustomerD
       Haptics.medium();
       if (mounted) showToast(context, e.message, error: true);
       _refresh();
+    } finally {
+      if (mounted) setState(() => _acting = false);
     }
   }
 

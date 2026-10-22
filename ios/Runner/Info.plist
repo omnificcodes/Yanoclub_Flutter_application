@@ -6,6 +6,8 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>YanoClub</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>YanoClub uses your photo library when you add a photo to a product or service.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>YanoClub uses the camera to scan customer QR codes at the counter.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

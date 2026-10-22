@@ -139,7 +139,10 @@ class _BalanceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PressScale(
+    return Semantics(
+      button: true,
+      label: value == null ? '$label, loading' : '$label $value. Opens your balance per shop.',
+      child: PressScale(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -160,6 +163,7 @@ class _BalanceChip extends StatelessWidget {
           const Icon(LucideIcons.chevronRight, color: Colors.white70, size: 16),
         ]),
       ),
+    ),
     );
   }
 }
