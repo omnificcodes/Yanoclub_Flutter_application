@@ -33,7 +33,8 @@ class FakeAdapter implements HttpClientAdapter {
     }
     final r = routes[options.path] ?? (404, {'status': false, 'message': 'nope'});
     final body = r.$2 is String ? r.$2 as String : _json(r.$2);
-    return ResponseBody.fromString(body, r.$1, headers: {'content-type': ['application/json']});
+    final html = body.trimLeft().startsWith('<');
+    return ResponseBody.fromString(body, r.$1, headers: {'content-type': [html ? 'text/html' : 'application/json']});
   }
 
   static String _json(Object o) => const JsonEncoderShim().encode(o);
@@ -70,6 +71,7 @@ void main() {
       '/auth/otp/send': (422, {'message': 'The phone field is required.', 'errors': {'phone': ['The phone field is required.']}}),
       '/auth/otp/verify': (429, {'status': false, 'message': 'Please wait 20 seconds before requesting another code.', 'retry_after': 20}),
       '/get-customers': (200, {'status': 'success', 'message': 'Phone search result', 'customer': null}),
+      '/public/offers': (200, '<!doctype html><html><body>Maintenance</body></html>'),
     });
     client = ApiClient(FakeTokens('tok-123'), onUnauthorized: () => unauthorizedCalls++);
     client.dio.httpClientAdapter = adapter;
@@ -120,6 +122,10 @@ void main() {
       expect(e.isNetwork, isTrue);
       expect(e.statusCode, isNull);
     }
+  });
+
+  test('a 200 that is not JSON is an error, never "success with no data"', () async {
+    await expectLater(client.get('/public/offers', noAuth: true), throwsA(isA<ApiException>().having((e) => e.isNetwork, 'isNetwork', isFalse).having((e) => e.message, 'message', contains('Unexpected'))));
   });
 
   test('"success"/"info" string statuses are treated as ok', () async {

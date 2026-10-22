@@ -97,7 +97,9 @@ class ShopListController extends Notifier<ShopListState> {
     _cancel?.cancel();
     final token = _cancel = CancelToken();
     final gen = ++_generation;
-    state = state.copyWith(query: q.copyWith(page: 1), loading: true, clearError: true);
+    // A new generation supersedes any page-N fetch in flight: drop its flag too,
+    // or loadMore() stays blocked for the rest of the session.
+    state = state.copyWith(query: q.copyWith(page: 1), loading: true, loadingMore: false, clearError: true);
     try {
       final r = await ref.read(discoveryRepositoryProvider).shops(q.copyWith(page: 1), cancelToken: token);
       if (gen != _generation) return;
@@ -176,7 +178,7 @@ class OfferListController extends Notifier<OfferListState> {
     _cancel?.cancel();
     final token = _cancel = CancelToken();
     final gen = ++_gen;
-    state = state.copyWith(loading: true, clearError: true);
+    state = state.copyWith(loading: true, loadingMore: false, clearError: true);
     try {
       final r = await ref.read(discoveryRepositoryProvider).offers(q: state.q, categoryId: state.categoryId, cancelToken: token);
       if (gen != _gen) return;

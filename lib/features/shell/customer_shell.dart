@@ -76,6 +76,7 @@ class FloatingNavBar extends StatelessWidget {
                       button: true,
                       selected: i == index,
                       label: items[i].label,
+                      excludeSemantics: true, // the visible label is already the name; avoid "Home Home"
                       child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () {

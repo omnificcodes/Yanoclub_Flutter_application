@@ -99,8 +99,13 @@ class ApiClient {
     }
 
     final body = r.data;
-    final map = body is Map<String, dynamic> ? body : <String, dynamic>{'raw': body};
     final status = r.statusCode ?? 0;
+    if (body is! Map<String, dynamic>) {
+      // An HTML error page, a proxy response or a half-written body must never
+      // read as "success with no data": that would render empty lists silently.
+      throw ApiException(status >= 200 && status < 300 ? 'Unexpected reply from YanoClub. Please try again.' : _fallback(status), statusCode: status);
+    }
+    final map = body;
 
     if (status >= 200 && status < 300) {
       // Laravel-style envelopes: status true / 'success' / 'info'.

@@ -163,7 +163,12 @@ class _VoucherDetailScreenState extends ConsumerState<VoucherDetailScreen> {
     try {
       final r = await ref.read(customerRepositoryProvider).reveal(widget.assignmentId);
       Haptics.success();
-      setState(() => _revealed = r);
+      // Revealed by the server: for a scratch card reached through "Try again"
+      // the foil is gone too, so the code must show.
+      setState(() { _revealed = r; _scratchDone = true; });
+      // The server has now marked it claimed: refresh the cached list so the
+      // wallet, counts and a return to this screen all show the real state.
+      ref.invalidate(customerVouchersProvider);
     } on ApiException catch (e) {
       setState(() => _error = e.message);
       // State changed server-side (claimed/expired): refresh the list.
@@ -227,6 +232,10 @@ class _VoucherDetailScreenState extends ConsumerState<VoucherDetailScreen> {
 
               if (!v.isScratch && canReveal && _revealed == null)
                 GradientButton(label: 'Show voucher code', icon: LucideIcons.eye, loading: _revealing, onPressed: _reveal),
+              // A scratch that reached the threshold but whose request failed
+              // (timeout, server error) can be retried without re-scratching.
+              if (v.isScratch && canReveal && _revealed == null && _error != null)
+                GradientButton(label: 'Try again', icon: LucideIcons.refreshCw, loading: _revealing, onPressed: _reveal),
 
               if (code != null && (!v.isScratch || _scratchDone || v.isClaimed)) ...[
                 SurfaceCard(
