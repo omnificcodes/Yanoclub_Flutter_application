@@ -118,6 +118,7 @@ class HomeScreen extends ConsumerWidget {
                 orElse: () => const SizedBox.shrink(),
               ),
             ),
+            if (session == null) const SliverToBoxAdapter(child: HowItWorksStrip()),
             // ── Offers ────────────────────────────────────────────────────
             SliverToBoxAdapter(
               child: offers.maybeWhen(
@@ -622,7 +623,7 @@ class OfferDetailScreen extends ConsumerWidget {
                 ),
                 const SizedBox(width: 8),
               ],
-              flexibleSpace: FlexibleSpaceBar(background: NetImage(url: o.image, radius: 0, fallbackIcon: LucideIcons.badgePercent)),
+              flexibleSpace: FlexibleSpaceBar(background: OfferArtwork(offer: o)),
             ),
             SliverToBoxAdapter(
               child: Padding(
@@ -697,4 +698,50 @@ class RoundIconButton extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => _RoundButton(icon: icon, onTap: onTap);
+}
+
+/// Three-step explainer for guests: what YanoClub is, in one glance.
+class HowItWorksStrip extends StatelessWidget {
+  const HowItWorksStrip({super.key});
+
+  static const _steps = [
+    (LucideIcons.search, 'Find a shop', 'Cafes, salons, stores near you'),
+    (LucideIcons.qrCode, 'Show your QR', 'One code works at every shop'),
+    (LucideIcons.gift, 'Earn rewards', 'Points, stamps and surprises'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.page, Space.xl, Space.page, 0),
+      child: FadeSlideIn(
+        index: 2,
+        child: Semantics(
+          label: 'How YanoClub works: find a shop, show your QR, earn rewards.',
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.md),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(Radii.lg), border: Border.all(color: AppColors.hairline)),
+            child: Row(children: [
+              for (var i = 0; i < _steps.length; i++) ...[
+                if (i > 0) Container(width: 1, height: 36, color: AppColors.hairline, margin: const EdgeInsets.symmetric(horizontal: 8)),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Container(width: 22, height: 22, alignment: Alignment.center, decoration: BoxDecoration(color: AppColors.blue.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(7)), child: Text('${i + 1}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.blueDeep))),
+                      const SizedBox(width: 6),
+                      Icon(_steps[i].$1, size: 15, color: AppColors.slate600),
+                    ]),
+                    const SizedBox(height: 6),
+                    Text(_steps[i].$2, style: t.labelLarge?.copyWith(fontSize: 12.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(_steps[i].$3, style: t.bodySmall?.copyWith(color: AppColors.slate500, fontSize: 10.5, height: 1.2), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
+              ],
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }

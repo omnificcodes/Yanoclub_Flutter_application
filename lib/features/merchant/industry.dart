@@ -139,4 +139,14 @@ class IndustryTheme {
   static List<IndustryTheme> get all => _all.values.toList();
 
   static IndustryTheme of(String? slug) => _all[slug] ?? _all['other']!;
+
+  /// Lookup by the human label the public API returns on offers ("Salon & Spa").
+  static IndustryTheme byLabel(String? label) {
+    if (label == null) return _all['other']!;
+    final l = label.trim().toLowerCase();
+    for (final t in _all.values) {
+      if (t.label.toLowerCase() == l) return t;
+    }
+    return _all['other']!;
+  }
 }

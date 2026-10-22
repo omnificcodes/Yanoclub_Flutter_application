@@ -119,6 +119,35 @@ class ShopCard extends StatelessWidget {
   }
 }
 
+/// Artwork for an offer with no photo: the shop's industry tint, a large faded
+/// industry glyph and the shop logo, so a bakery's offer never looks like a
+/// generic banner. Real photos always win when the shop uploaded one.
+class OfferArtwork extends StatelessWidget {
+  const OfferArtwork({super.key, required this.offer, this.height, this.radius = 0});
+  final Offer offer;
+  final double? height;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    if (offer.image != null) return NetImage(url: offer.image, height: height, width: double.infinity, radius: radius, fallbackIcon: LucideIcons.badgePercent);
+    final th = IndustryTheme.byLabel(offer.businessCategoryLabel);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: Container(
+        height: height,
+        width: double.infinity,
+        decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [th.accentSoft, Color.lerp(th.accentSoft, Colors.white, 0.5)!])),
+        child: Stack(children: [
+          Positioned(right: -18, bottom: -22, child: Icon(th.icon, size: 150, color: th.accent.withValues(alpha: 0.10))),
+          Positioned(left: 18, top: 18, child: Icon(th.stampIcon, size: 22, color: th.accent.withValues(alpha: 0.55))),
+          Center(child: Avatar(url: offer.businessLogo, name: offer.businessName, size: 64, radius: 20)),
+        ]),
+      ),
+    );
+  }
+}
+
 /// Immersive photo card with a gradient scrim and the shop badge inside the image.
 class OfferCard extends StatelessWidget {
   const OfferCard({super.key, required this.offer, this.width, this.height = 190, this.index = 0});
@@ -143,9 +172,7 @@ class OfferCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(Radii.xl),
             child: Stack(
               children: [
-                offer.image != null
-                    ? NetImage(url: offer.image, height: height, width: double.infinity, radius: 0, fallbackIcon: LucideIcons.badgePercent)
-                    : Container(height: height, width: double.infinity, decoration: const BoxDecoration(gradient: AppColors.brandGradient), child: const Center(child: Icon(LucideIcons.badgePercent, color: Colors.white54, size: 64))),
+                OfferArtwork(offer: offer, height: height),
                 Positioned.fill(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
