@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/widgets/transitions.dart';
 import '../features/auth/auth_flow.dart';
 import '../features/auth/business_register_screen.dart';
 import '../features/auth/session_controller.dart';
@@ -58,18 +59,18 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [GoRoute(path: '/profile', builder: (c, s) => const ProfileScreen())]),
         ],
       ),
-      GoRoute(path: '/shops/:id', builder: (c, s) => ShopDetailScreen(id: int.tryParse(s.pathParameters['id'] ?? '') ?? 0)),
-      GoRoute(path: '/offers/:id', builder: (c, s) => OfferDetailScreen(id: int.tryParse(s.pathParameters['id'] ?? '') ?? 0)),
+      GoRoute(path: '/shops/:id', pageBuilder: (c, s) => appPage(s, ShopDetailScreen(id: int.tryParse(s.pathParameters['id'] ?? '') ?? 0))),
+      GoRoute(path: '/offers/:id', pageBuilder: (c, s) => appPage(s, OfferDetailScreen(id: int.tryParse(s.pathParameters['id'] ?? '') ?? 0))),
       GoRoute(path: '/search', pageBuilder: (c, s) => const MaterialPage(fullscreenDialog: true, child: SearchScreen())),
-      GoRoute(path: '/me/qr', builder: (c, s) => const MyQrScreen()),
-      GoRoute(path: '/me/points', builder: (c, s) => const BalancesScreen(kind: BalanceKind.points)),
-      GoRoute(path: '/me/cashback', builder: (c, s) => const BalancesScreen(kind: BalanceKind.cashback)),
-      GoRoute(path: '/me/activity', builder: (c, s) => const ActivityScreen()),
-      GoRoute(path: '/me/stamps', builder: (c, s) => const StampCardsScreen()),
-      GoRoute(path: '/me/vouchers', builder: (c, s) => const VouchersScreen()),
-      GoRoute(path: '/me/vouchers/:id', builder: (c, s) => VoucherDetailScreen(assignmentId: int.tryParse(s.pathParameters['id'] ?? '') ?? 0)),
-      GoRoute(path: '/me/shops/:id', builder: (c, s) => MembershipScreen(businessId: int.tryParse(s.pathParameters['id'] ?? '') ?? 0)),
-      GoRoute(path: '/me/edit', builder: (c, s) => const EditProfileScreen()),
+      GoRoute(path: '/me/qr', pageBuilder: (c, s) => appPage(s, const MyQrScreen())),
+      GoRoute(path: '/me/points', pageBuilder: (c, s) => appPage(s, const BalancesScreen(kind: BalanceKind.points))),
+      GoRoute(path: '/me/cashback', pageBuilder: (c, s) => appPage(s, const BalancesScreen(kind: BalanceKind.cashback))),
+      GoRoute(path: '/me/activity', pageBuilder: (c, s) => appPage(s, const ActivityScreen())),
+      GoRoute(path: '/me/stamps', pageBuilder: (c, s) => appPage(s, const StampCardsScreen())),
+      GoRoute(path: '/me/vouchers', pageBuilder: (c, s) => appPage(s, const VouchersScreen())),
+      GoRoute(path: '/me/vouchers/:id', pageBuilder: (c, s) => appPage(s, VoucherDetailScreen(assignmentId: int.tryParse(s.pathParameters['id'] ?? '') ?? 0))),
+      GoRoute(path: '/me/shops/:id', pageBuilder: (c, s) => appPage(s, MembershipScreen(businessId: int.tryParse(s.pathParameters['id'] ?? '') ?? 0))),
+      GoRoute(path: '/me/edit', pageBuilder: (c, s) => appPage(s, const EditProfileScreen())),
 
       // ── Merchant POS ───────────────────────────────────────────────────
       StatefulShellRoute.indexedStack(
@@ -84,10 +85,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/merchant/sale', pageBuilder: (c, s) => MaterialPage(fullscreenDialog: true, child: NewSaleScreen(customerId: int.tryParse(s.uri.queryParameters['customer'] ?? '')))),
       GoRoute(path: '/merchant/scan', pageBuilder: (c, s) => const MaterialPage(fullscreenDialog: true, child: ScanScreen())),
-      GoRoute(path: '/merchant/customers/:id', builder: (c, s) => MerchantCustomerDetailScreen(customerId: int.tryParse(s.pathParameters['id'] ?? '') ?? 0)),
-      GoRoute(path: '/merchant/rewards/new-stamp-card', builder: (c, s) => const CreateStampCardScreen()),
-      GoRoute(path: '/merchant/products', builder: (c, s) => const ProductsScreen()),
-      GoRoute(path: '/merchant/rewards/new-voucher', builder: (c, s) => CreateVoucherScreen(scratch: s.uri.queryParameters['type'] == 'scratch')),
+      GoRoute(path: '/merchant/customers/:id', pageBuilder: (c, s) => appPage(s, MerchantCustomerDetailScreen(customerId: int.tryParse(s.pathParameters['id'] ?? '') ?? 0))),
+      GoRoute(path: '/merchant/rewards/new-stamp-card', pageBuilder: (c, s) => appPage(s, const CreateStampCardScreen())),
+      GoRoute(path: '/merchant/products', pageBuilder: (c, s) => appPage(s, const ProductsScreen())),
+      GoRoute(path: '/merchant/rewards/new-voucher', pageBuilder: (c, s) => appPage(s, CreateVoucherScreen(scratch: s.uri.queryParameters['type'] == 'scratch'))),
     ],
   );
 });

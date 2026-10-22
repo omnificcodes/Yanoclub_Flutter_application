@@ -1,0 +1,13 @@
+# Copy to android/key.properties (git-ignored) on the machine that signs releases.
+# Never commit the real file or the keystore.
+#
+# Create the keystore once:
+#   keytool -genkey -v -keystore ~/yanoclub-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias yanoclub
+#
+# Alternatively set the same four values as environment variables
+# (YANOCLUB_KEYSTORE_PATH, YANOCLUB_KEYSTORE_PASSWORD, YANOCLUB_KEY_ALIAS, YANOCLUB_KEY_PASSWORD),
+# which CI can inject without a file.
+storeFile=/absolute/path/to/yanoclub-release.jks
+storePassword=change-me
+keyAlias=yanoclub
+keyPassword=change-me

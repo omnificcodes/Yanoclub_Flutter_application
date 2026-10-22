@@ -1,9 +1,26 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Release signing: android/key.properties (git-ignored) or YANOCLUB_* environment
+// variables. When neither is present the release build falls back to the debug
+// key so local `flutter build apk --release` keeps working; that build is NOT
+// store-ready. See android/key.properties.example.
+val keyProps = Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signingValue(key: String, env: String): String? = keyProps.getProperty(key) ?: System.getenv(env)
+val releaseStoreFile = signingValue("storeFile", "YANOCLUB_KEYSTORE_PATH")
+val releaseStorePassword = signingValue("storePassword", "YANOCLUB_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "YANOCLUB_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "YANOCLUB_KEY_PASSWORD")
+val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword).all { !it.isNullOrBlank() } && file(releaseStoreFile!!).exists()
 
 android {
     namespace = "com.yanoclub.yanoclub_flutter"
@@ -20,21 +37,30 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.yanoclub.yanoclub_flutter"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 23
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            if (!hasReleaseSigning) {
+                logger.warn("YanoClub: no release keystore configured; signing release with the DEBUG key (not store-ready).")
+            }
         }
     }
 }

@@ -50,6 +50,9 @@ class FloatingNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final bg = dark ? const Color(0xF0111827) : Colors.white.withValues(alpha: 0.86);
     final inactive = dark ? Colors.white54 : AppColors.slate400;
+    // Grow with large accessibility fonts instead of clipping the labels.
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final height = 72 + (textScale - 1).clamp(0.0, 1.0) * 26;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -58,7 +61,7 @@ class FloatingNavBar extends StatelessWidget {
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
           child: Container(
-            height: 72,
+            height: height,
             decoration: BoxDecoration(
               color: bg,
               borderRadius: BorderRadius.circular(28),
@@ -69,7 +72,11 @@ class FloatingNavBar extends StatelessWidget {
               children: [
                 for (var i = 0; i < items.length; i++)
                   Expanded(
-                    child: GestureDetector(
+                    child: Semantics(
+                      button: true,
+                      selected: i == index,
+                      label: items[i].label,
+                      child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () {
                         Haptics.select();
@@ -89,10 +96,11 @@ class FloatingNavBar extends StatelessWidget {
                           children: [
                             Icon(items[i].icon, size: 20, color: i == index ? (dark ? Colors.white : AppColors.blueDeep) : inactive),
                             const SizedBox(height: 3),
-                            Text(items[i].label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.2, color: i == index ? (dark ? Colors.white : AppColors.blueDeep) : inactive)),
+                            Text(items[i].label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.2, color: i == index ? (dark ? Colors.white : AppColors.blueDeep) : inactive)),
                           ],
                         ),
                       ),
+                    ),
                     ),
                   ),
               ],
