@@ -196,8 +196,9 @@ class _MerchantCustomersScreenState extends ConsumerState<MerchantCustomersScree
   }
 
   Future<void> _load() async {
+    final repo = ref.read(merchantRepositoryProvider);
+    if (repo == null) return; // signed out meanwhile
     setState(() { _loading = true; _error = null; _phoneHit = null; });
-    final repo = ref.read(merchantRepositoryProvider)!;
     try {
       final digits = _search.text.replaceAll(RegExp(r'\D'), '');
       if (digits.length >= 7) {
@@ -360,7 +361,10 @@ class _MerchantCustomerDetailScreenState extends ConsumerState<MerchantCustomerD
     final recent = ref.watch(recentCustomersProvider).where((c) => c.id == id).firstOrNull;
     final name = recent?.name ?? activity.value?['name']?.toString() ?? 'Customer';
     final t = Theme.of(context).textTheme;
-    final repo = ref.read(merchantRepositoryProvider)!;
+    // Session expired or signed out while open: the router redirects on the
+    // next frame; render nothing instead of force-unwrapping a null repository.
+    final repo = ref.watch(merchantRepositoryProvider);
+    if (repo == null) return const SizedBox.shrink();
 
     return Scaffold(
       appBar: AppBar(title: Text(name), actions: [IconButton(icon: const Icon(LucideIcons.refreshCw, size: 20), onPressed: _refresh)]),

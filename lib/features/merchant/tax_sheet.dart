@@ -16,8 +16,9 @@ import 'merchant_providers.dart';
 Future<void> showTaxSheet(BuildContext context, WidgetRef ref, {double? current, List<TaxLine> currentLines = const []}) async {
   final result = await showAppSheet<_TaxResult>(context, child: _TaxSheet(current: current, currentLines: currentLines));
   if (result == null) return;
+  final repo = ref.read(merchantRepositoryProvider);
+  if (repo == null) return; // signed out meanwhile
   try {
-    final repo = ref.read(merchantRepositoryProvider)!;
     if (!result.enabled) {
       await repo.setTax(null);
     } else if (result.lines.length > 1) {

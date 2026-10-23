@@ -223,7 +223,8 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
   Future<void> _runExtras({String? only}) async {
     final customer = _customer;
     if (customer == null) return;
-    final repo = ref.read(merchantRepositoryProvider)!;
+    final repo = ref.read(merchantRepositoryProvider);
+    if (repo == null) return; // signed out meanwhile
     setState(() {
       _extrasRunning = true;
       if (only == null) {

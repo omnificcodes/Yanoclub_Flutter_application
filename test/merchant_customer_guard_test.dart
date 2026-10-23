@@ -112,6 +112,18 @@ void main() {
     expect(repo.calls, ['cashback:11', 'catalog:21']);
   });
 
+  testWidgets('with no merchant session (expired / signed out) the screen renders nothing instead of crashing', (tester) async {
+    _tall(tester);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [merchantRepositoryProvider.overrideWithValue(null)],
+      child: MaterialApp(theme: AppTheme.light(), home: const MerchantCustomerDetailScreen(customerId: 9)),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Scaffold), findsNothing); // router redirects on the next frame
+  });
+
   testWidgets('a rejected action shows the server message and releases the guard', (tester) async {
     _tall(tester);
     final repo = _Repo()
