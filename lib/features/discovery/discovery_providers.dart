@@ -35,6 +35,12 @@ final shopDetailProvider = FutureProvider.autoDispose.family<ShopDetail, int>((r
 
 final offerDetailProvider = FutureProvider.autoDispose.family<Offer, int>((ref, id) => ref.watch(discoveryRepositoryProvider).offer(id));
 
+/// OpenStreetMap directory listing (a business not on YanoClub yet).
+final directoryListingProvider = FutureProvider.autoDispose.family<({Shop listing, int? redirectToShopId}), int>((ref, id) {
+  final loc = ref.watch(locationProvider.select((l) => (latitude: l.latitude, longitude: l.longitude)));
+  return ref.watch(discoveryRepositoryProvider).directoryListing(id, lat: loc.latitude, lng: loc.longitude);
+});
+
 // ── Paginated, filterable shop list (Explore + Search) ──────────────────────
 
 class ShopListState {

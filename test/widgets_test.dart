@@ -23,6 +23,18 @@ void main() {
     expect(find.text('2 offers'), findsOneWidget);
   });
 
+  testWidgets('ShopCard for an OpenStreetMap listing says it is not on YanoClub and shows no rewards', (tester) async {
+    final shop = Shop.fromJson({
+      'id': 9, 'source': 'osm', 'is_verified': false, 'name': 'Chaya Kada', 'category_label': 'Restaurants & Cafes', 'address': 'Thiruvananthapuram',
+      'distance_km': 0.11, 'currency': '₹', 'earn_rules': [], 'stamp_cards': 0, 'offers': 0,
+    });
+    await tester.pumpWidget(_wrap(ShopCard(shop: shop)));
+    expect(find.text('Chaya Kada'), findsOneWidget);
+    expect(find.text('Not on YanoClub yet · © OpenStreetMap'), findsOneWidget);
+    expect(find.text('On YanoClub'), findsNothing);
+    expect(find.textContaining('back in points'), findsNothing);
+  });
+
   testWidgets('ShopCard without coordinates shows no distance pill', (tester) async {
     final shop = Shop.fromJson({'id': 2, 'name': 'Bakery', 'currency': '₹'});
     await tester.pumpWidget(_wrap(ShopCard(shop: shop)));

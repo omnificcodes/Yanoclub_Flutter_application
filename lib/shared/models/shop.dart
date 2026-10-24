@@ -46,10 +46,28 @@ class Shop {
     this.earnRules = const [],
     this.stampCards = 0,
     this.offers = 0,
+    this.source = 'yanoclub',
+    this.isVerified = true,
+    this.phone,
+    this.website,
+    this.openingHours,
+    this.registerUrl,
   });
 
   final int id;
   final String name;
+
+  /// 'yanoclub' = registered merchant; 'osm' = OpenStreetMap directory listing that is not on
+  /// YanoClub yet (no rewards, no logo, opens the directory page instead of the shop page).
+  final String source;
+  final bool isVerified;
+  final String? phone;
+  final String? website;
+  final String? openingHours;
+  final String? registerUrl;
+
+  bool get isDirectory => source == 'osm';
+
   final String? slug;
   final String? category;
   final String? categoryLabel;
@@ -92,12 +110,19 @@ class Shop {
         earnRules: listOfMaps(j['earn_rules']).map(EarnRule.fromJson).toList(),
         stampCards: toInt(j['stamp_cards']),
         offers: toInt(j['offers']),
+        source: toStr(j['source']) ?? 'yanoclub',
+        isVerified: j['is_verified'] is bool ? j['is_verified'] as bool : (toStr(j['source']) ?? 'yanoclub') == 'yanoclub',
+        phone: toStr(j['phone']),
+        website: toStr(j['website']),
+        openingHours: toStr(j['opening_hours']),
+        registerUrl: toStr(j['register_url']),
       );
 
   Shop copyWith({double? distanceKm}) => Shop(
         id: id, name: name, slug: slug, category: category, categoryLabel: categoryLabel, subtitle: subtitle, logo: logo, cover: cover,
         address: address, latitude: latitude, longitude: longitude, distanceKm: distanceKm ?? this.distanceKm, currency: currency,
         earnRules: earnRules, stampCards: stampCards, offers: offers,
+        source: source, isVerified: isVerified, phone: phone, website: website, openingHours: openingHours, registerUrl: registerUrl,
       );
 }
 

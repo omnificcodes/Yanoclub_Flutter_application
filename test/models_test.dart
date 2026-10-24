@@ -63,6 +63,27 @@ void main() {
       expect(shop.distanceKm, isNull);
       expect(shop.headlineRule, isNull);
     });
+
+    test('merchant cards default to yanoclub/verified; directory cards parse source, contact and register link', () {
+      final merchant = Shop.fromJson({'id': 1, 'name': 'Near Cafe', 'currency': '₹'});
+      expect(merchant.source, 'yanoclub');
+      expect(merchant.isVerified, isTrue);
+      expect(merchant.isDirectory, isFalse);
+
+      final listing = Shop.fromJson({
+        'id': 9, 'source': 'osm', 'is_verified': false, 'name': 'Chaya Kada', 'slug': null, 'currency': '₹',
+        'phone': '+91 471 2345678', 'website': 'https://chaya.example', 'opening_hours': 'Mo-Su 07:00-21:00',
+        'register_url': 'https://yanoclub.com/account-register?listing=9', 'latitude': 8.525, 'longitude': 76.937,
+      });
+      expect(listing.isDirectory, isTrue);
+      expect(listing.isVerified, isFalse);
+      expect(listing.slug, isNull);
+      expect(listing.phone, '+91 471 2345678');
+      expect(listing.openingHours, 'Mo-Su 07:00-21:00');
+      expect(listing.registerUrl, contains('listing=9'));
+      expect(listing.headlineRule, isNull);
+      expect(listing.copyWith(distanceKm: 0.5).isDirectory, isTrue, reason: 'copyWith keeps the source');
+    });
   });
 
   group('CustomerStampCard', () {

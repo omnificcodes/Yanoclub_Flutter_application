@@ -48,15 +48,30 @@ class DiscoveryRepository {
   DiscoveryRepository(this._api);
   final ApiClient _api;
 
+  /// Merchants, plus — when the caller has a point — nearby OpenStreetMap listings appended
+  /// after them on page 1 (`source == 'osm'`, no rewards). Merchant ordering is untouched.
   Future<Paged<Shop>> shops(ShopQuery q, {CancelToken? cancelToken}) async {
-    final r = await _api.get('/public/shops', query: q.toQuery(), cancelToken: cancelToken, noAuth: true);
+    final hasPoint = q.lat != null && q.lng != null;
+    final r = await _api.get('/public/shops', query: {...q.toQuery(), if (hasPoint) 'include_directory': 1}, cancelToken: cancelToken, noAuth: true);
     final meta = mapOf(r['meta']);
     return Paged(
-      items: listOfMaps(r['data']).map(Shop.fromJson).toList(),
+      items: [
+        ...listOfMaps(r['data']).map(Shop.fromJson),
+        ...listOfMaps(r['directory']).map(Shop.fromJson),
+      ],
       page: toInt(meta['current_page'], 1),
       lastPage: toInt(meta['last_page'], 1),
       total: toInt(meta['total']),
     );
+  }
+
+  /// One OpenStreetMap directory listing. A listing a merchant has since claimed comes back
+  /// with `redirectToShopId`, so the UI can open the real shop page instead.
+  Future<({Shop listing, int? redirectToShopId})> directoryListing(int id, {double? lat, double? lng}) async {
+    final r = await _api.get('/public/directory/$id', query: {if (lat != null && lng != null) ...{'lat': lat, 'lng': lng}}, noAuth: true);
+    final redirect = toStr(r['redirect_to']);
+    final shopId = redirect == null ? null : int.tryParse(redirect.split('/').last);
+    return (listing: Shop.fromJson(mapOf(r['data'])), redirectToShopId: shopId);
   }
 
   Future<ShopDetail> shop(int id, {double? lat, double? lng}) async {

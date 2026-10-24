@@ -53,7 +53,7 @@ class ShopCard extends StatelessWidget {
       child: SurfaceCard(
         padding: const EdgeInsets.all(14),
         radius: Radii.xl,
-        onTap: () => context.push('/shops/${shop.id}'),
+        onTap: () => context.push(shop.isDirectory ? '/directory/${shop.id}' : '/shops/${shop.id}'),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -104,7 +104,10 @@ class ShopCard extends StatelessWidget {
                       if (rule != null) Pill(rule.describe(shop.currency), icon: LucideIcons.coins, color: AppColors.successSoft, textColor: AppColors.success, small: true),
                       if (shop.stampCards > 0) Pill(Fmt.plural(shop.stampCards, 'stamp card'), icon: LucideIcons.stamp, color: const Color(0xFFF3E8FF), textColor: AppColors.purple, small: true),
                       if (shop.offers > 0) Pill(Fmt.plural(shop.offers, 'offer'), icon: LucideIcons.badgePercent, color: AppColors.warningSoft, textColor: AppColors.warning, small: true),
-                      if (rule == null && shop.stampCards == 0 && shop.offers == 0) const Pill('On YanoClub', icon: LucideIcons.badgeCheck, small: true),
+                      if (shop.isDirectory)
+                        const Pill('Not on YanoClub yet · © OpenStreetMap', icon: LucideIcons.mapPin, color: AppColors.slate100, textColor: AppColors.slate600, small: true)
+                      else if (rule == null && shop.stampCards == 0 && shop.offers == 0)
+                        const Pill('On YanoClub', icon: LucideIcons.badgeCheck, small: true),
                     ],
                   ),
                 ],

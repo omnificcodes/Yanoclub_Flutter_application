@@ -8,6 +8,7 @@ import '../features/auth/business_register_screen.dart';
 import '../features/auth/session_controller.dart';
 import '../features/customer/balances_screen.dart';
 import '../features/customer/customer_screens.dart';
+import '../features/discovery/directory_listing_screen.dart';
 import '../features/discovery/discovery_screens.dart';
 import '../features/discovery/shop_detail_screen.dart';
 import '../features/merchant/merchant_screens.dart';
@@ -60,6 +61,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
       GoRoute(path: '/shops/:id', pageBuilder: (c, s) => appPage(s, ShopDetailScreen(id: int.tryParse(s.pathParameters['id'] ?? '') ?? 0))),
+      GoRoute(path: '/directory/:id', pageBuilder: (c, s) => appPage(s, DirectoryListingScreen(id: int.tryParse(s.pathParameters['id'] ?? '') ?? 0))),
       GoRoute(path: '/offers/:id', pageBuilder: (c, s) => appPage(s, OfferDetailScreen(id: int.tryParse(s.pathParameters['id'] ?? '') ?? 0))),
       GoRoute(path: '/search', pageBuilder: (c, s) => const MaterialPage(fullscreenDialog: true, child: SearchScreen())),
       GoRoute(path: '/me/qr', pageBuilder: (c, s) => appPage(s, const MyQrScreen())),
