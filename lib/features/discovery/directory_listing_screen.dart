@@ -43,6 +43,13 @@ class DirectoryListingScreen extends ConsumerWidget {
           body: ListView(
             padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, 120),
             children: [
+              if (s.cover != null) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(Radii.lg),
+                  child: AspectRatio(aspectRatio: 1200 / 630, child: NetImage(url: s.cover, width: double.infinity, height: double.infinity, radius: 0, fallbackText: s.name)),
+                ),
+                const SizedBox(height: Space.lg),
+              ],
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
