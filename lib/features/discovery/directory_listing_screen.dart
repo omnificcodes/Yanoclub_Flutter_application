@@ -67,7 +67,11 @@ class DirectoryListingScreen extends ConsumerWidget {
                         Text(s.name, style: t.titleLarge?.copyWith(letterSpacing: -0.4)),
                         const SizedBox(height: 4),
                         Text(
-                          [if (s.categoryLabel != null) s.categoryLabel!, if (dist != null) '$dist away'].join(' · '),
+                          [
+                            if (s.categoryLabel != null) s.categoryLabel!,
+                            // Fmt.distance returns "Right here" for very small distances — no "away" after that
+                            if (dist != null) RegExp(r'^\d').hasMatch(dist) ? '$dist away' : dist,
+                          ].join(' · '),
                           style: t.bodyMedium?.copyWith(color: AppColors.slate500),
                         ),
                         const SizedBox(height: 10),
