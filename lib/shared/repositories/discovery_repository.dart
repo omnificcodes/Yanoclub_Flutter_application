@@ -54,11 +54,23 @@ class DiscoveryRepository {
     final hasPoint = q.lat != null && q.lng != null;
     final r = await _api.get('/public/shops', query: {...q.toQuery(), if (hasPoint) 'include_directory': 1}, cancelToken: cancelToken, noAuth: true);
     final meta = mapOf(r['meta']);
+    final merchants = listOfMaps(r['data']).map(Shop.fromJson).toList();
+    final directory = listOfMaps(r['directory']).map(Shop.fromJson).toList();
+    // Interleave by distance so a listing 600 m away is not buried under merchants 200 km
+    // away. Merchant order among themselves is unchanged; a merchant wins a tie.
+    final items = [...merchants, ...directory];
+    if (directory.isNotEmpty && (q.sort ?? 'distance') == 'distance') {
+      items.sort((a, b) {
+        final da = a.distanceKm, db = b.distanceKm;
+        if (da == null && db == null) return 0;
+        if (da == null) return 1;
+        if (db == null) return -1;
+        final c = da.compareTo(db);
+        return c != 0 ? c : (a.isDirectory == b.isDirectory ? 0 : (a.isDirectory ? 1 : -1));
+      });
+    }
     return Paged(
-      items: [
-        ...listOfMaps(r['data']).map(Shop.fromJson),
-        ...listOfMaps(r['directory']).map(Shop.fromJson),
-      ],
+      items: items,
       page: toInt(meta['current_page'], 1),
       lastPage: toInt(meta['last_page'], 1),
       total: toInt(meta['total']),
