@@ -315,6 +315,8 @@ class _LocationSheetState extends ConsumerState<_LocationSheet> {
                     LocationStatus.deniedForever => 'Permission was turned off for YanoClub',
                     LocationStatus.serviceOff => 'Location services are switched off',
                     LocationStatus.asking => 'Finding you…',
+                    LocationStatus.unavailable => 'Could not find you. Tap to try again, or pick an area below.',
+                    LocationStatus.denied => 'Location permission was declined. Tap to ask again.',
                     _ => 'Nearest shops first',
                   },
                   style: t.bodySmall?.copyWith(color: AppColors.slate500),

@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum LocationStatus { unknown, asking, granted, denied, deniedForever, serviceOff, manual }
+/// `unavailable`: permission is fine but no fix arrived (timeout, no GPS signal,
+/// browser could not resolve a position). Distinct from `denied` so the UI can
+/// say "try again" instead of implying the user refused.
+enum LocationStatus { unknown, asking, granted, denied, deniedForever, serviceOff, unavailable, manual }
 
 class UserLocation {
   const UserLocation({required this.status, this.latitude, this.longitude, this.label, this.isManual = false, this.askedBefore = false});
@@ -128,9 +131,14 @@ class LocationController extends Notifier<UserLocation> {
 
   Future<bool> _locate() async {
     try {
-      Position? pos = await Geolocator.getLastKnownPosition();
+      // A cached fix paints instantly on phones. On the web this call is not
+      // supported and throws; that must not abort the real request below.
+      Position? pos;
+      try {
+        pos = await Geolocator.getLastKnownPosition();
+      } catch (_) {}
       pos ??= await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 12)),
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 20)),
       );
       state = UserLocation(status: LocationStatus.granted, latitude: pos.latitude, longitude: pos.longitude, label: 'Current location', askedBefore: true);
       // Refresh in the background for a better fix.
@@ -138,8 +146,15 @@ class LocationController extends Notifier<UserLocation> {
         if (state.status == LocationStatus.granted) state = state.copyWith(latitude: p.latitude, longitude: p.longitude);
       }).catchError((_) {}));
       return true;
-    } catch (_) {
+    } on PermissionDeniedException {
       state = state.copyWith(status: LocationStatus.denied, askedBefore: true);
+      return false;
+    } on LocationServiceDisabledException {
+      state = state.copyWith(status: LocationStatus.serviceOff, askedBefore: true);
+      return false;
+    } catch (_) {
+      // Timeout or no signal: permission is still granted, so let them retry.
+      state = state.copyWith(status: LocationStatus.unavailable, askedBefore: true);
       return false;
     }
   }
