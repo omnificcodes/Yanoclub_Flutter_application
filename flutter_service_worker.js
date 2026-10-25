@@ -3,12 +3,13 @@ const MANIFEST = 'flutter-app-manifest';
 const TEMP = 'flutter-temp-cache';
 const CACHE_NAME = 'flutter-app-cache';
 
-const RESOURCES = {"assets/AssetManifest.bin": "4c7d45980b3523df1e7294f389ca9178",
-"assets/AssetManifest.bin.json": "1da32ccaa4b28870da01a50eb5d0fcee",
-"assets/AssetManifest.json": "fd36d7926abd2f1a7937393c05298a37",
+const RESOURCES = {"assets/AssetManifest.bin": "cf9cb5ac77270ae7fe77bc8130cf1c8a",
+"assets/AssetManifest.bin.json": "6f6e5deb732265f51c3e7f096cbad20d",
+"assets/AssetManifest.json": "acdd1aac7c46ff7ff27ed9af9876bb7f",
 "assets/assets/images/icon.png": "1f0928adf1f3bc066da6df21b2efda83",
 "assets/assets/images/logo.png": "3725de98dfa2a41108f7e35a7cf29e20",
 "assets/assets/images/logo_white.png": "cc18ef886248eafd13cb563cf18b14bf",
+"assets/assets/images/mark.png": "e8d84b6d8e7496ae8703b060f3c53762",
 "assets/FontManifest.json": "b740a59a6b9ace361f84e9c31f28fce9",
 "assets/fonts/MaterialIcons-Regular.otf": "064e3d8bbd6345d611d2442235bd429f",
 "assets/NOTICES": "a9938e96b6de3a3cd3840910db693437",
@@ -31,14 +32,14 @@ const RESOURCES = {"assets/AssetManifest.bin": "4c7d45980b3523df1e7294f389ca9178
 "canvaskit/skwasm.wasm": "39dd80367a4e71582d234948adc521c0",
 "favicon.png": "5dcef449791fa27946b3d35ad8803796",
 "flutter.js": "83d881c1dbb6d6bcd6b42e274605b69c",
-"flutter_bootstrap.js": "78d9294ba18a97f3d7aa617c50a294f8",
+"flutter_bootstrap.js": "dcb9888a3b85e8cfc097b3c97168acdb",
 "icons/Icon-192.png": "ac9a721a12bbc803b44f645561ecb1e1",
 "icons/Icon-512.png": "96e752610906ba2a93c65f8abe1645f1",
 "icons/Icon-maskable-192.png": "c457ef57daa1d16f64b27b786ec2ea3c",
 "icons/Icon-maskable-512.png": "301a7604d45b3e739efc881eb04896ea",
 "index.html": "e5d20f45f11724eded66b09102f470d8",
 "/": "e5d20f45f11724eded66b09102f470d8",
-"main.dart.js": "ca331ebd746f0cdd22d1d7d530874193",
+"main.dart.js": "d512b70d83260db1680539d9100feed9",
 "manifest.json": "e9402fdf07987ffd155edc9b718a8193",
 "version.json": "12154b143bf21f91cf62bd2d8e89bf97"};
 // The application shell files that are downloaded before a service worker can
