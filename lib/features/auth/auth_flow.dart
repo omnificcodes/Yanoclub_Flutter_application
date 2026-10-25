@@ -11,6 +11,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../shared/repositories/auth_repository.dart';
+import 'auth_shell.dart';
 import 'session_controller.dart';
 
 /// Where to go after signing in. Set by whoever triggered the prompt.
@@ -202,40 +203,29 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        leading: IconButton(
-          icon: Icon(_step == _Step.phone ? LucideIcons.x : LucideIcons.arrowLeft),
-          onPressed: () {
-            if (_step == _Step.otp || _step == _Step.password) {
-              setState(() { _step = _Step.phone; _error = null; });
-            } else if (_step == _Step.profile) {
-              setState(() { _step = _Step.otp; _error = null; });
-            } else if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/');
-            }
-          },
-        ),
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(Space.xxl, Space.sm, Space.xxl, Space.xxl),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 260),
-            switchInCurve: Curves.easeOutCubic,
-            transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(0.04, 0), end: Offset.zero).animate(a), child: c)),
-            child: KeyedSubtree(key: ValueKey(_step), child: switch (_step) {
-              _Step.phone => _phoneStep(t),
-              _Step.otp => _otpStep(t),
-              _Step.profile => _profileStep(t),
-              _Step.password => _passwordStep(t),
-            }),
-          ),
-        ),
+    return AuthShell(
+      leadingIcon: _step == _Step.phone ? LucideIcons.x : LucideIcons.arrowLeft,
+      onLeading: () {
+        if (_step == _Step.otp || _step == _Step.password) {
+          setState(() { _step = _Step.phone; _error = null; });
+        } else if (_step == _Step.profile) {
+          setState(() { _step = _Step.otp; _error = null; });
+        } else if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/');
+        }
+      },
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 260),
+        switchInCurve: Curves.easeOutCubic,
+        transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(0.04, 0), end: Offset.zero).animate(a), child: c)),
+        child: KeyedSubtree(key: ValueKey(_step), child: switch (_step) {
+          _Step.phone => _phoneStep(t),
+          _Step.otp => _otpStep(t),
+          _Step.profile => _profileStep(t),
+          _Step.password => _passwordStep(t),
+        }),
       ),
     );
   }
@@ -259,20 +249,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(gradient: AppColors.brandGradient, borderRadius: BorderRadius.circular(22), boxShadow: Shadows.raised),
-            child: const Icon(LucideIcons.smartphone, color: Colors.white, size: 28),
-          ),
-        ),
-        const SizedBox(height: Space.xxl),
-        Text('Your mobile number', style: t.headlineMedium),
+        const Center(child: AuthMark()),
+        const SizedBox(height: Space.xl),
+        Text('Enter your mobile number', textAlign: TextAlign.center, style: t.headlineMedium?.copyWith(fontSize: 24)),
         const SizedBox(height: Space.sm),
-        Text('We\'ll send a one-time code on WhatsApp or SMS. No password needed.', style: t.bodyMedium?.copyWith(color: AppColors.slate500)),
-        const SizedBox(height: Space.xxl),
+        Text('We\'ll send a one-time code on WhatsApp or SMS.\nNo password needed.', textAlign: TextAlign.center, style: t.bodyMedium?.copyWith(color: AppColors.slate500, height: 1.45)),
+        const SizedBox(height: Space.xl),
         _errorBox(),
         Row(
           children: [
@@ -286,7 +268,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 textInputAction: TextInputAction.done,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(_country.length + 1)],
                 style: t.titleMedium?.copyWith(fontSize: 18, letterSpacing: 0.5),
-                decoration: InputDecoration(hintText: '•' * _country.length, prefixIcon: const Icon(LucideIcons.smartphone, size: 20)),
+                decoration: const InputDecoration(hintText: 'Mobile number', prefixIcon: Icon(LucideIcons.smartphone, size: 20)),
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (_) => _phoneValid ? _sendOtp() : null,
               ),
@@ -296,10 +278,21 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         const SizedBox(height: Space.xl),
         GradientButton(label: 'Send code', icon: LucideIcons.arrowRight, loading: _busy, onPressed: _phoneValid ? _sendOtp : null),
         const SizedBox(height: Space.lg),
-        TextButton(onPressed: () => setState(() { _step = _Step.password; _error = null; }), child: const Text('Shop owner? Sign in with email & password')),
-        TextButton.icon(onPressed: () => context.push('/auth/register-business'), icon: const Icon(LucideIcons.store, size: 16), label: const Text('Register your business on YanoClub')),
+        const OrDivider(),
         const SizedBox(height: Space.sm),
-        Text('By continuing you agree to YanoClub\'s Terms and Privacy Policy.', textAlign: TextAlign.center, style: t.bodySmall?.copyWith(color: AppColors.slate400)),
+        AuthLink(icon: LucideIcons.mail, label: 'Sign in with email & password', onTap: () => setState(() { _step = _Step.password; _error = null; })),
+        AuthLink(icon: LucideIcons.store, label: 'Register your business on YanoClub', onTap: () => context.push('/auth/register-business')),
+        const SizedBox(height: Space.md),
+        Text.rich(
+          TextSpan(text: 'By continuing you agree to ', children: [
+            TextSpan(text: 'YanoClub\'s Terms', style: TextStyle(color: AppColors.slate700, fontWeight: FontWeight.w600)),
+            const TextSpan(text: ' and '),
+            TextSpan(text: 'Privacy Policy', style: TextStyle(color: AppColors.slate700, fontWeight: FontWeight.w600)),
+            const TextSpan(text: '.'),
+          ]),
+          textAlign: TextAlign.center,
+          style: t.bodySmall?.copyWith(color: AppColors.slate400),
+        ),
       ],
     );
   }
@@ -310,7 +303,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Enter the 6-digit code', style: t.headlineMedium),
+        const Center(child: AuthMark(size: 72)),
+        const SizedBox(height: Space.lg),
+        Text('Enter the 6-digit code', textAlign: TextAlign.center, style: t.headlineMedium?.copyWith(fontSize: 24)),
         const SizedBox(height: Space.sm),
         Text('Sent to ${sent?.masked ?? ''}${via.isEmpty ? '' : ' on ${via.join(' and ')}'}. It expires in ${sent?.expiryMinutes ?? 5} minutes.', style: t.bodyMedium?.copyWith(color: AppColors.slate500)),
         const SizedBox(height: Space.xxl),
@@ -354,7 +349,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Business sign in', style: t.headlineMedium),
+        const Center(child: AuthMark(size: 72)),
+        const SizedBox(height: Space.lg),
+        Text('Business sign in', textAlign: TextAlign.center, style: t.headlineMedium?.copyWith(fontSize: 24)),
         const SizedBox(height: Space.sm),
         Text('Use the email and password from your YanoClub dashboard.', style: t.bodyMedium?.copyWith(color: AppColors.slate500)),
         const SizedBox(height: Space.xxl),

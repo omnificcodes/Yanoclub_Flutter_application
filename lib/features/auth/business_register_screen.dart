@@ -11,6 +11,7 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/motion.dart';
 import '../../shared/repositories/auth_repository.dart';
 import '../merchant/industry.dart';
+import 'auth_shell.dart';
 import 'session_controller.dart';
 
 /// Register a shop: pick the industry first (it personalises the POS), then
@@ -84,14 +85,11 @@ class _BusinessRegisterScreenState extends ConsumerState<BusinessRegisterScreen>
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        leading: IconButton(icon: Icon(_step == 0 ? LucideIcons.x : LucideIcons.arrowLeft), onPressed: () => _step == 0 ? (context.canPop() ? context.pop() : context.go('/')) : setState(() => _step = 0)),
-        title: Text(_step == 0 ? 'Register your business' : 'Your account'),
-      ),
-      body: AnimatedSwitcher(
+    return AuthShell(
+      maxWidth: 480,
+      leadingIcon: _step == 0 ? LucideIcons.x : LucideIcons.arrowLeft,
+      onLeading: () => _step == 0 ? (context.canPop() ? context.pop() : context.go('/')) : setState(() => _step = 0),
+      child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 240),
         child: _step == 0 ? _industryStep(t) : _detailsStep(t),
       ),
@@ -102,24 +100,20 @@ class _BusinessRegisterScreenState extends ConsumerState<BusinessRegisterScreen>
     final themes = IndustryTheme.all;
     return Column(
       key: const ValueKey(0),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
-          child: CustomScrollView(slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(Space.page, Space.sm, Space.page, Space.lg),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('What kind of business is it?', style: t.headlineMedium),
-                  const SizedBox(height: 6),
-                  Text('We tailor your POS, stamp cards and starter campaigns to it. You can change this later.', style: t.bodyMedium?.copyWith(color: AppColors.slate500)),
-                ]),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.page),
-              sliver: SliverGrid(
+        const Center(child: AuthMark(size: 84)),
+        const SizedBox(height: Space.lg),
+        Text('Register your business', textAlign: TextAlign.center, style: t.headlineMedium?.copyWith(fontSize: 24)),
+        const SizedBox(height: 6),
+        Text('What kind of business is it? We tailor your POS, stamp cards and starter campaigns to it. You can change this later.', textAlign: TextAlign.center, style: t.bodyMedium?.copyWith(color: AppColors.slate500, height: 1.45)),
+        const SizedBox(height: Space.lg),
+        GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 104),
-                delegate: SliverChildBuilderDelegate(
+                itemCount: themes.length,
+                itemBuilder:
                   (_, i) {
                     final th = themes[i];
                     final selected = _industry?.slug == th.slug;
@@ -148,17 +142,9 @@ class _BusinessRegisterScreenState extends ConsumerState<BusinessRegisterScreen>
                       ),
                     );
                   },
-                  childCount: themes.length,
-                ),
-              ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
-          ]),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.page),
-          child: GradientButton(label: _industry == null ? 'Choose an industry' : 'Continue as ${_industry!.label}', icon: LucideIcons.arrowRight, gradient: _industry?.gradient ?? AppColors.brandGradient, onPressed: _industry == null ? null : () => setState(() => _step = 1)),
-        ),
+        const SizedBox(height: Space.xl),
+        GradientButton(label: _industry == null ? 'Choose an industry' : 'Continue as ${_industry!.label}', icon: LucideIcons.arrowRight, gradient: _industry?.gradient ?? AppColors.brandGradient, onPressed: _industry == null ? null : () => setState(() => _step = 1)),
       ],
     );
   }
@@ -166,10 +152,14 @@ class _BusinessRegisterScreenState extends ConsumerState<BusinessRegisterScreen>
   Widget _detailsStep(TextTheme t) {
     final th = _industry ?? IndustryTheme.of(null);
     InputDecoration dec(String label, IconData icon, {String? field, String? helper}) => InputDecoration(labelText: label, prefixIcon: Icon(icon, size: 20), errorText: field == null ? null : _fieldErrors[field], helperText: helper);
-    return ListView(
+    return Column(
       key: const ValueKey(1),
-      padding: const EdgeInsets.all(Space.page),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const Center(child: AuthMark(size: 72)),
+        const SizedBox(height: Space.lg),
+        Text('Your account', textAlign: TextAlign.center, style: t.headlineMedium?.copyWith(fontSize: 24)),
+        const SizedBox(height: Space.lg),
         Container(
           padding: const EdgeInsets.all(Space.md),
           decoration: BoxDecoration(color: th.accentSoft, borderRadius: BorderRadius.circular(Radii.md)),

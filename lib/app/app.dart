@@ -26,7 +26,15 @@ class YanoClubApp extends ConsumerWidget {
         final mq = MediaQuery.of(context);
         return MediaQuery(
           data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.85, maxScaleFactor: 1.3)),
-          child: _PhoneFrame(child: child ?? const SizedBox.shrink()),
+          // Sign-in and registration draw their own full-bleed backdrop and centre
+          // their card, so they skip the phone frame on wide screens.
+          child: ListenableBuilder(
+            listenable: router.routerDelegate,
+            builder: (_, __) {
+              final path = router.routerDelegate.currentConfiguration.uri.path;
+              return _PhoneFrame(fullBleed: path.startsWith('/auth'), child: child ?? const SizedBox.shrink());
+            },
+          ),
         );
       },
     );
@@ -56,8 +64,9 @@ class _Splash extends StatelessWidget {
 /// On wide screens (desktop browser, tablet landscape) the app renders inside a
 /// centred phone-sized frame so the layout is identical to the mobile app.
 class _PhoneFrame extends StatelessWidget {
-  const _PhoneFrame({required this.child});
+  const _PhoneFrame({required this.child, this.fullBleed = false});
   final Widget child;
+  final bool fullBleed;
 
   static const double _maxWidth = 430;
   static const double _breakpoint = 640;
@@ -65,7 +74,7 @@ class _PhoneFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, c) {
-      if (c.maxWidth < _breakpoint) return child;
+      if (fullBleed || c.maxWidth < _breakpoint) return child;
       final mq = MediaQuery.of(context);
       final height = c.maxHeight;
       return ColoredBox(
