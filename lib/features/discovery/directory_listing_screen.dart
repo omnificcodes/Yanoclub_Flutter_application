@@ -74,8 +74,6 @@ class DirectoryListingScreen extends ConsumerWidget {
                           ].join(' · '),
                           style: t.bodyMedium?.copyWith(color: AppColors.slate500),
                         ),
-                        const SizedBox(height: 10),
-                        const Pill('Not on YanoClub yet', icon: LucideIcons.mapPin, color: AppColors.slate100, textColor: AppColors.slate600, small: true),
                       ],
                     ),
                   ),
