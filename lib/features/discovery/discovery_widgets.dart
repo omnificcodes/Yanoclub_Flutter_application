@@ -311,7 +311,7 @@ class _LocationSheetState extends ConsumerState<_LocationSheet> {
                 Text(blocked ? 'Enable location in Settings' : 'Use my current location', style: t.titleSmall),
                 Text(
                   switch (loc.status) {
-                    LocationStatus.granted => 'Using your current location',
+                    LocationStatus.granted => loc.label == null ? 'Using your current location' : 'Near ${loc.label}',
                     LocationStatus.deniedForever => 'Permission was turned off for YanoClub',
                     LocationStatus.serviceOff => 'Location services are switched off',
                     LocationStatus.asking => 'Finding you…',

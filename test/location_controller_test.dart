@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator_platform_interface/geolocator_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:yanoclub_flutter/features/discovery/geocoder.dart';
 import 'package:yanoclub_flutter/features/discovery/location_controller.dart';
 
 /// Scripted geolocation backend. Extending (not implementing) the platform
@@ -36,15 +37,28 @@ class FakeGeo extends GeolocatorPlatform {
   }
 }
 
+/// Scripted reverse geocoder: returns a name, or null when the service fails.
+class FakeGeocoder implements Geocoder {
+  String? name = 'Kundara, Kollam';
+  int calls = 0;
+  @override
+  Future<String?> placeName(double lat, double lng) async {
+    calls++;
+    return name;
+  }
+}
+
 void main() {
   late FakeGeo geo;
+  late FakeGeocoder names;
   late ProviderContainer c;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     geo = FakeGeo()..permission = LocationPermission.denied; // nothing granted at launch
     GeolocatorPlatform.instance = geo;
-    c = ProviderContainer();
+    names = FakeGeocoder();
+    c = ProviderContainer(overrides: [geocoderProvider.overrideWithValue(names)]);
     c.listen(locationProvider, (_, __) {});
   });
   tearDown(() => c.dispose());
@@ -62,7 +76,9 @@ void main() {
     final s = c.read(locationProvider);
     expect(s.status, LocationStatus.granted);
     expect(s.latitude, 8.8932);
-    expect(s.displayLabel, 'Current location');
+    await settle();
+    expect(c.read(locationProvider).displayLabel, 'Kundara, Kollam'); // resolved place name
+    expect(names.calls, greaterThanOrEqualTo(1));
   });
 
   test('a timeout is reported as unavailable (retryable), not as the user declining', () async {
@@ -104,6 +120,28 @@ void main() {
     expect(await c.read(locationProvider.notifier).request(), isTrue);
     final s = c.read(locationProvider);
     expect(s.isManual, isFalse);
+    await settle();
+    expect(c.read(locationProvider).displayLabel, 'Kundara, Kollam');
+  });
+
+  test('when the name lookup fails the label stays "Current location"', () async {
+    await settle();
+    names.name = null;
+    geo.permission = LocationPermission.whileInUse;
+    expect(await c.read(locationProvider.notifier).request(), isTrue);
+    await settle();
+    final s = c.read(locationProvider);
+    expect(s.status, LocationStatus.granted);
+    expect(s.label, isNull);
     expect(s.displayLabel, 'Current location');
+  });
+
+  test('place formatting: local area then city, no duplicates, sensible fallbacks', () {
+    expect(NominatimGeocoder.formatPlace({'suburb': 'Kundara', 'city': 'Kollam', 'state': 'Kerala'}), 'Kundara, Kollam');
+    expect(NominatimGeocoder.formatPlace({'town': 'Kottiyam', 'state_district': 'Kollam'}), 'Kottiyam, Kollam');
+    expect(NominatimGeocoder.formatPlace({'city': 'Kochi'}), 'Kochi');
+    expect(NominatimGeocoder.formatPlace({'town': 'Thrissur', 'city': 'Thrissur'}), 'Thrissur');
+    expect(NominatimGeocoder.formatPlace({'state': 'Kerala'}), 'Kerala');
+    expect(NominatimGeocoder.formatPlace({}), isNull);
   });
 }

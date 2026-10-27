@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'geocoder.dart';
+
 /// `unavailable`: permission is fine but no fix arrived (timeout, no GPS signal,
 /// browser could not resolve a position). Distinct from `denied` so the UI can
 /// say "try again" instead of implying the user refused.
@@ -140,10 +142,14 @@ class LocationController extends Notifier<UserLocation> {
       pos ??= await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 20)),
       );
-      state = UserLocation(status: LocationStatus.granted, latitude: pos.latitude, longitude: pos.longitude, label: 'Current location', askedBefore: true);
+      state = UserLocation(status: LocationStatus.granted, latitude: pos.latitude, longitude: pos.longitude, askedBefore: true);
+      unawaited(_namePlace(pos.latitude, pos.longitude));
       // Refresh in the background for a better fix.
       unawaited(Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15))).then((p) {
-        if (state.status == LocationStatus.granted) state = state.copyWith(latitude: p.latitude, longitude: p.longitude);
+        if (state.status != LocationStatus.granted) return;
+        final moved = (p.latitude - (state.latitude ?? p.latitude)).abs() > 0.01 || (p.longitude - (state.longitude ?? p.longitude)).abs() > 0.01;
+        state = state.copyWith(latitude: p.latitude, longitude: p.longitude);
+        if (moved || state.label == null) unawaited(_namePlace(p.latitude, p.longitude));
       }).catchError((_) {}));
       return true;
     } on PermissionDeniedException {
@@ -157,6 +163,14 @@ class LocationController extends Notifier<UserLocation> {
       state = state.copyWith(status: LocationStatus.unavailable, askedBefore: true);
       return false;
     }
+  }
+
+  /// Resolve a readable name for the fix. Display only; failures keep the
+  /// generic "Current location" label.
+  Future<void> _namePlace(double lat, double lng) async {
+    final name = await ref.read(geocoderProvider).placeName(lat, lng);
+    if (name == null || state.status != LocationStatus.granted || state.isManual) return;
+    state = state.copyWith(label: name);
   }
 
   Future<void> useManual(ManualArea area) async {
