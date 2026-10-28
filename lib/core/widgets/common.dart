@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -53,17 +54,31 @@ class NetImage extends StatelessWidget {
   Widget build(BuildContext context) {
     final fallback = _Fallback(width: width, height: height, radius: radius, text: fallbackText, icon: fallbackIcon);
     if (url == null || url!.isEmpty) return fallback;
+    final placeholder = Container(width: width, height: height, color: AppColors.slate100);
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: CachedNetworkImage(
-        imageUrl: url!,
-        width: width,
-        height: height,
-        fit: fit,
-        fadeInDuration: const Duration(milliseconds: 220),
-        placeholder: (_, __) => Container(width: width, height: height, color: AppColors.slate100),
-        errorWidget: (_, __, ___) => fallback,
-      ),
+      // Web: the cache package never finished loading (placeholder stayed on
+      // screen, no request sent). The browser caches images itself, so fetch
+      // directly; the API serves them through /media/... with CORS headers.
+      child: kIsWeb
+          ? Image.network(
+              url!,
+              width: width,
+              height: height,
+              fit: fit,
+              gaplessPlayback: true,
+              loadingBuilder: (_, child, progress) => progress == null ? child : placeholder,
+              errorBuilder: (_, __, ___) => fallback,
+            )
+          : CachedNetworkImage(
+              imageUrl: url!,
+              width: width,
+              height: height,
+              fit: fit,
+              fadeInDuration: const Duration(milliseconds: 220),
+              placeholder: (_, __) => placeholder,
+              errorWidget: (_, __, ___) => fallback,
+            ),
     );
   }
 }
