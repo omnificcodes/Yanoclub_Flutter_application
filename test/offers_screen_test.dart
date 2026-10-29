@@ -13,17 +13,20 @@ import 'package:yanoclub_flutter/shared/repositories/discovery_repository.dart';
 class _Repo implements DiscoveryRepository {
   Object? failWith;
   int calls = 0;
+  bool empty = false;
+  List<OfferCategory> offerCats = const [];
   @override
   Future<Paged<Offer>> offers({String? q, int? categoryId, int? businessId, int page = 1, int perPage = 20, CancelToken? cancelToken}) async {
     calls++;
     if (failWith != null) throw failWith!;
+    if (empty) return const Paged(items: [], page: 1, lastPage: 1, total: 0);
     return Paged(items: [
       Offer.fromJson({'id': 25, 'title': 'Buy 2 Get one on 50% discount', 'image': null, 'business': {'id': 91, 'name': 'Ebas Cafe', 'category_label': 'Restaurants & Cafes'}}),
     ], page: 1, lastPage: 1, total: 1);
   }
 
   @override
-  Future<Categories> categories() async => const Categories(shop: [], offer: []);
+  Future<Categories> categories() async => Categories(shop: const [], offer: offerCats);
 
   @override
   dynamic noSuchMethod(Invocation i) => throw UnimplementedError('${i.memberName}');
@@ -56,5 +59,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No offers right now'), findsNothing);
     expect(find.text('Something went wrong'), findsOneWidget);
+  });
+
+  testWidgets('only categories that hold offers are shown as filters', (tester) async {
+    final repo = _Repo()
+      ..offerCats = [
+        OfferCategory.fromJson({'id': 1, 'name': 'Sweets', 'offers': 3}),
+        OfferCategory.fromJson({'id': 2, 'name': 'sweet box', 'offers': 0}),
+        OfferCategory.fromJson({'id': 3, 'name': 'Essential', 'offers': 0}),
+      ];
+    await tester.pumpWidget(ProviderScope(
+      overrides: [discoveryRepositoryProvider.overrideWithValue(repo)],
+      child: MaterialApp(theme: AppTheme.light(), home: const OffersScreen()),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    expect(find.text('All'), findsOneWidget);
+    expect(find.text('Sweets'), findsOneWidget);
+    expect(find.text('sweet box'), findsNothing);
+    expect(find.text('Essential'), findsNothing);
+  });
+
+  test('a server without counts keeps every category (older backend)', () {
+    expect(OfferCategory.fromJson({'id': 1, 'name': 'Food'}).hasOffers, isTrue);
+    expect(OfferCategory.fromJson({'id': 1, 'name': 'Food', 'offers': 0}).hasOffers, isFalse);
+  });
+
+  testWidgets('no offers at all: illustrated empty state that points to Explore', (tester) async {
+    final repo = _Repo()..empty = true;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [discoveryRepositoryProvider.overrideWithValue(repo)],
+      child: MaterialApp(theme: AppTheme.light(), home: const OffersScreen()),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    expect(find.text('No offers right now'), findsOneWidget);
+    expect(find.text('Explore shops'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

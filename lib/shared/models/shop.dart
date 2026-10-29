@@ -280,11 +280,23 @@ class ShopCategory {
 }
 
 class OfferCategory {
-  const OfferCategory({required this.id, required this.name, this.image});
+  const OfferCategory({required this.id, required this.name, this.image, this.offers});
   final int id;
   final String name;
   final String? image;
-  factory OfferCategory.fromJson(Map<String, dynamic> j) => OfferCategory(id: toInt(j['id']), name: toStr(j['name']) ?? '', image: toStr(j['image']));
+
+  /// Visible offers in this category. Null when the server predates the count.
+  final int? offers;
+
+  /// Worth showing as a filter: has offers, or the server did not say.
+  bool get hasOffers => offers == null || offers! > 0;
+
+  factory OfferCategory.fromJson(Map<String, dynamic> j) => OfferCategory(
+        id: toInt(j['id']),
+        name: toStr(j['name']) ?? '',
+        image: toStr(j['image']),
+        offers: j.containsKey('offers') ? toInt(j['offers']) : null,
+      );
 }
 
 class Paged<T> {

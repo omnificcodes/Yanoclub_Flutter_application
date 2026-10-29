@@ -537,7 +537,18 @@ class _OffersScreenState extends ConsumerState<OffersScreen> {
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(offerListProvider);
-    final cats = ref.watch(categoriesProvider).value?.offer ?? const <OfferCategory>[];
+    // Only categories that actually hold offers (plus the selected one, so a
+    // filter never disappears from under the user).
+    final cats = (ref.watch(categoriesProvider).value?.offer ?? const <OfferCategory>[]).where((c) => c.hasOffers || c.id == s.categoryId).toList();
+    Widget chip(String label, bool selected, VoidCallback onTap) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: FilterChip(
+            label: Text(label),
+            selected: selected,
+            onSelected: (_) => onTap(),
+            labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(color: selected ? Colors.white : AppColors.slate700, fontWeight: selected ? FontWeight.w700 : FontWeight.w600),
+          ),
+        );
     return Scaffold(
       appBar: AppBar(title: const Text('Offers')),
       body: RefreshIndicator(
@@ -566,9 +577,9 @@ class _OffersScreenState extends ConsumerState<OffersScreen> {
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: Space.page),
                     children: [
-                      Padding(padding: const EdgeInsets.only(right: 8), child: FilterChip(label: const Text('All'), selected: s.categoryId == null, onSelected: (_) => ref.read(offerListProvider.notifier).setCategory(null))),
+                      chip('All', s.categoryId == null, () => ref.read(offerListProvider.notifier).setCategory(null)),
                       for (final c in cats)
-                        Padding(padding: const EdgeInsets.only(right: 8), child: FilterChip(label: Text(c.name), selected: s.categoryId == c.id, onSelected: (_) => ref.read(offerListProvider.notifier).setCategory(s.categoryId == c.id ? null : c.id))),
+                        chip(c.name, s.categoryId == c.id, () => ref.read(offerListProvider.notifier).setCategory(s.categoryId == c.id ? null : c.id)),
                     ],
                   ),
                 ),
@@ -578,7 +589,19 @@ class _OffersScreenState extends ConsumerState<OffersScreen> {
             else if (s.error != null)
               SliverFillRemaining(hasScrollBody: false, child: ErrorState(error: s.error!, onRetry: () => ref.read(offerListProvider.notifier).load()))
             else if (s.items.isEmpty)
-              const SliverFillRemaining(hasScrollBody: false, child: EmptyState(icon: LucideIcons.badgePercent, title: 'No offers right now', message: 'Shops post offers here. Check back soon.'))
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: NoOffersState(
+                  filtered: s.categoryId != null || (s.q?.isNotEmpty ?? false),
+                  onShowAll: () {
+                    _search.clear();
+                    setState(() {});
+                    final n = ref.read(offerListProvider.notifier);
+                    n.search('');
+                    n.setCategory(null);
+                  },
+                ),
+              )
             else
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, 120),
@@ -742,6 +765,79 @@ class HowItWorksStrip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+/// Empty Offers tab: a soft illustration made of large, light-tinted vector
+/// icons, a friendly message, and the next useful action.
+class NoOffersState extends StatelessWidget {
+  const NoOffersState({super.key, required this.filtered, required this.onShowAll});
+
+  /// True when a category or search is narrowing the list.
+  final bool filtered;
+  final VoidCallback onShowAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.xxl, Space.lg, Space.xxl, 120),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          FadeSlideIn(
+            child: ExcludeSemantics(
+              child: SizedBox(
+                width: 220,
+                height: 190,
+                child: Stack(alignment: Alignment.center, children: [
+                  Container(width: 168, height: 168, decoration: const BoxDecoration(color: Color(0xFFEAF5FE), shape: BoxShape.circle)),
+                  Container(width: 118, height: 118, decoration: const BoxDecoration(color: Color(0xFFD6ECFC), shape: BoxShape.circle)),
+                  Icon(LucideIcons.badgePercent, size: 64, color: AppColors.blue.withValues(alpha: 0.75)),
+                  const Positioned(left: 6, top: 22, child: _FloatTile(icon: LucideIcons.gift, bg: Color(0xFFE6FAF3), fg: Color(0xFF2BB98A))),
+                  const Positioned(right: 4, top: 8, child: _FloatTile(icon: LucideIcons.tag, bg: Color(0xFFFFF4E0), fg: Color(0xFFE5A23A), size: 40)),
+                  const Positioned(right: 14, bottom: 14, child: _FloatTile(icon: LucideIcons.sparkles, bg: Color(0xFFF1EBFF), fg: Color(0xFF8B6CF0))),
+                  const Positioned(left: 22, bottom: 6, child: _FloatTile(icon: LucideIcons.ticket, bg: Color(0xFFFFEBEF), fg: Color(0xFFE76A86), size: 38)),
+                ]),
+              ),
+            ),
+          ),
+          const SizedBox(height: Space.xl),
+          Text(filtered ? 'Nothing in this category yet' : 'No offers right now', textAlign: TextAlign.center, style: t.titleLarge),
+          const SizedBox(height: Space.sm),
+          Text(
+            filtered ? 'Try another category, or see every offer from shops on YanoClub.' : 'Shops post discounts and freebies here. Meanwhile, explore shops near you and start collecting points.',
+            textAlign: TextAlign.center,
+            style: t.bodyMedium?.copyWith(color: AppColors.slate500, height: 1.45),
+          ),
+          const SizedBox(height: Space.xl),
+          filtered
+              ? OutlinedButton.icon(onPressed: onShowAll, icon: const Icon(LucideIcons.layoutGrid, size: 18), label: const Text('Show all offers'))
+              : OutlinedButton.icon(onPressed: () => context.go('/explore'), icon: const Icon(LucideIcons.compass, size: 18), label: const Text('Explore shops')),
+        ]),
+      ),
+    );
+  }
+}
+
+class _FloatTile extends StatelessWidget {
+  const _FloatTile({required this.icon, required this.bg, required this.fg, this.size = 44});
+  final IconData icon;
+  final Color bg;
+  final Color fg;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(size * 0.32),
+        border: Border.all(color: Colors.white, width: 2),
+        boxShadow: [BoxShadow(color: const Color(0xFF0F172A).withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 4))],
+      ),
+      child: Icon(icon, size: size * 0.48, color: fg),
     );
   }
 }
