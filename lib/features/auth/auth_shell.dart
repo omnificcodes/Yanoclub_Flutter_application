@@ -4,8 +4,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 
-/// Shared frame for sign-in and registration: brand gradient with soft wave
-/// shapes behind a centred white card, a close/back control in the card's
+/// Shared frame for sign-in and registration: light grey page behind a
+/// centred white card, a close/back control in the card's
 /// corner, and the round "y" mark on top. Scrolls when the keyboard is up.
 class AuthShell extends StatelessWidget {
   const AuthShell({super.key, required this.child, required this.onLeading, this.leadingIcon = LucideIcons.x, this.maxWidth = 440});
@@ -17,14 +17,8 @@ class AuthShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF49B9F6),
+      backgroundColor: const Color(0xFFF3F5F8),
       body: Stack(fit: StackFit.expand, children: [
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF53A6FA), Color(0xFF3CC7F0), Color(0xFF5EE8C8)]),
-          ),
-        ),
-        const Positioned.fill(child: CustomPaint(painter: _WavesPainter())),
         SafeArea(
           child: Center(
             child: SingleChildScrollView(
@@ -35,7 +29,8 @@ class AuthShell extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(28),
-                    boxShadow: [BoxShadow(color: const Color(0xFF0B3C5D).withValues(alpha: 0.18), blurRadius: 40, offset: const Offset(0, 18))],
+                    border: Border.all(color: AppColors.hairline),
+                    boxShadow: [BoxShadow(color: const Color(0xFF0F172A).withValues(alpha: 0.06), blurRadius: 24, offset: const Offset(0, 8))],
                   ),
                   padding: const EdgeInsets.fromLTRB(Space.xl, Space.md, Space.xl, Space.xl),
                   child: Column(
@@ -113,55 +108,4 @@ class AuthLink extends StatelessWidget {
       label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
     );
   }
-}
-
-class _WavesPainter extends CustomPainter {
-  const _WavesPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    final fill = Paint()..color = Colors.white.withValues(alpha: 0.14);
-    final line = Paint()
-      ..color = Colors.white.withValues(alpha: 0.35)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
-
-    // Top-left lobe.
-    final lobe = Path()
-      ..moveTo(0, h * 0.30)
-      ..cubicTo(w * 0.10, h * 0.05, w * 0.28, h * 0.08, w * 0.30, 0)
-      ..lineTo(0, 0)
-      ..close();
-    canvas.drawPath(lobe, fill);
-
-    // Right sweep.
-    final sweep = Path()
-      ..moveTo(w, h * 0.10)
-      ..cubicTo(w * 0.72, h * 0.25, w * 0.80, h * 0.55, w, h * 0.70)
-      ..lineTo(w, h * 0.10)
-      ..close();
-    canvas.drawPath(sweep, fill);
-
-    // Bottom-left bowl.
-    final bowl = Path()
-      ..moveTo(0, h * 0.62)
-      ..cubicTo(w * 0.15, h * 0.52, w * 0.30, h * 0.60, w * 0.34, h)
-      ..lineTo(0, h)
-      ..close();
-    canvas.drawPath(bowl, fill);
-
-    // Thin guide curves.
-    final c1 = Path()
-      ..moveTo(0, h * 0.74)
-      ..cubicTo(w * 0.12, h * 0.56, w * 0.26, h * 0.66, w * 0.36, h);
-    canvas.drawPath(c1, line);
-    final c2 = Path()
-      ..moveTo(w * 0.70, 0)
-      ..cubicTo(w * 0.80, h * 0.22, w * 0.98, h * 0.26, w, h * 0.30);
-    canvas.drawPath(c2, line);
-  }
-
-  @override
-  bool shouldRepaint(covariant _WavesPainter old) => false;
 }
