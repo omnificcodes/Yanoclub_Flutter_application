@@ -221,16 +221,27 @@ class TodayStats {
   final double sales;
   final int points;
   static const zero = TodayStats(count: 0, sales: 0, points: 0);
+
+  /// Null when the backend did not send the block (older servers).
+  static TodayStats? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final j = mapOf(raw);
+    return TodayStats(count: toInt(j['count']), sales: toDouble(j['sales']) ?? 0, points: toInt(j['points']));
+  }
 }
 
 class TransactionsPage {
-  const TransactionsPage({required this.items, required this.page, required this.lastPage, required this.total, required this.today, required this.currency});
+  const TransactionsPage({required this.items, required this.page, required this.lastPage, required this.total, required this.today, required this.currency, this.allTime, this.day});
   final List<MerchantTransaction> items;
   final int page;
   final int lastPage;
   final int total;
   final TodayStats today;
   final String currency;
+  /// Every sale this shop has recorded (null on servers without `meta.all_time`).
+  final TodayStats? allTime;
+  /// Totals for the `date` filter (null without one, or on older servers).
+  final TodayStats? day;
   bool get hasMore => page < lastPage;
 }
 
@@ -388,13 +399,14 @@ class MerchantRepository {
   Future<TransactionsPage> transactions({int page = 1, String? q, String? date}) async {
     final r = await _api.get('/mobile/merchant/transactions', query: {'key': key, 'page': page, if (q != null && q.isNotEmpty) 'q': q, if (date != null) 'date': date});
     final meta = mapOf(r['meta']);
-    final today = mapOf(meta['today']);
     return TransactionsPage(
       items: listOfMaps(r['data']).map(MerchantTransaction.fromJson).toList(),
       page: toInt(meta['current_page'], 1),
       lastPage: toInt(meta['last_page'], 1),
       total: toInt(meta['total']),
-      today: TodayStats(count: toInt(today['count']), sales: toDouble(today['sales']) ?? 0, points: toInt(today['points'])),
+      today: TodayStats.fromJson(meta['today']) ?? TodayStats.zero,
+      allTime: TodayStats.fromJson(meta['all_time']),
+      day: TodayStats.fromJson(meta['day']),
       currency: toStr(meta['currency']) ?? '₹',
     );
   }

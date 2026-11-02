@@ -138,17 +138,7 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
           padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.sm),
           child: SearchField(controller: _search, hint: 'Customer name, phone or amount', onChanged: (_) { setState(() {}); _debounce(_load); }, onClear: () { _search.clear(); _load(); }),
         ),
-        if (_page != null && _search.text.isEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.page, Space.xs, Space.page, Space.md),
-            child: Row(children: [
-              Expanded(child: _SummaryStat(label: _date == null ? 'Today' : Fmt.date(_date), value: Fmt.money(_date == null ? _page!.today.sales : _items.fold<double>(0.0, (s, x) => s + x.amount), currency: currency), icon: LucideIcons.trendingUp, color: AppColors.success)),
-              const SizedBox(width: Space.sm),
-              Expanded(child: _SummaryStat(label: 'Bills', value: '${_date == null ? _page!.today.count : _page!.total}', icon: LucideIcons.receipt, color: AppColors.blueDeep)),
-              const SizedBox(width: Space.sm),
-              Expanded(child: _SummaryStat(label: 'Points', value: Fmt.points(_date == null ? _page!.today.points : _items.fold<int>(0, (s, x) => s + (x.pointsEarned ?? 0))), icon: LucideIcons.coins, color: AppColors.purple)),
-            ]),
-          ),
+        if (_page != null && _search.text.isEmpty) _summary(_page!, currency),
         Expanded(
           child: RefreshIndicator(
             color: AppColors.blue,
@@ -172,6 +162,38 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
       ]),
     );
   }
+
+  /// Today's (or the picked day's) figures, with the shop's all-time totals below.
+  Widget _summary(TransactionsPage p, String currency) {
+    // Older servers send no `meta.day`; fall back to the loaded rows.
+    final day = _date == null
+        ? p.today
+        : p.day ?? TodayStats(count: p.total, sales: _items.fold<double>(0.0, (s, x) => s + x.amount), points: _items.fold<int>(0, (s, x) => s + (x.pointsEarned ?? 0)));
+    final all = p.allTime;
+
+    Widget row(List<Widget> tiles) => Row(children: [
+          for (var i = 0; i < tiles.length; i++) ...[if (i > 0) const SizedBox(width: Space.sm), Expanded(child: tiles[i])],
+        ]);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.page, Space.xs, Space.page, Space.md),
+      child: Column(children: [
+        row([
+          _SummaryStat(label: _date == null ? "Today's amount" : Fmt.date(_date), value: Fmt.money(day.sales, currency: currency), icon: LucideIcons.trendingUp, color: AppColors.success),
+          _SummaryStat(label: _date == null ? "Today's sales" : 'Sales', value: '${day.count}', icon: LucideIcons.receipt, color: AppColors.blueDeep),
+          _SummaryStat(label: _date == null ? "Today's points" : 'Points', value: Fmt.points(day.points), icon: LucideIcons.coins, color: AppColors.purple),
+        ]),
+        if (all != null) ...[
+          const SizedBox(height: Space.sm),
+          row([
+            _SummaryStat(label: 'Total amount', value: Fmt.money(all.sales, currency: currency), icon: LucideIcons.wallet, color: AppColors.success),
+            _SummaryStat(label: 'Total sales', value: '${all.count}', icon: LucideIcons.receiptText, color: AppColors.blueDeep),
+            _SummaryStat(label: 'Total points', value: Fmt.points(all.points), icon: LucideIcons.award, color: AppColors.purple),
+          ]),
+        ],
+      ]),
+    );
+  }
 }
 
 class _SummaryStat extends StatelessWidget {
@@ -188,7 +210,12 @@ class _SummaryStat extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(Radii.md), border: Border.all(color: AppColors.hairline)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [Icon(icon, size: 13, color: color), const SizedBox(width: 4), Text(label, style: t.labelSmall?.copyWith(color: AppColors.slate500, fontSize: 10.5))]),
+        Row(children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 4),
+          // Scales down rather than overflowing on narrow phones.
+          Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(label, maxLines: 1, style: t.labelSmall?.copyWith(color: AppColors.slate500, fontSize: 10.5)))),
+        ]),
         const SizedBox(height: 3),
         FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: t.titleMedium?.copyWith(fontSize: 15))),
       ]),
