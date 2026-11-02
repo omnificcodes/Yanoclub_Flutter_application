@@ -21,6 +21,24 @@ final nearbyShopsProvider = FutureProvider.autoDispose<Paged<Shop>>((ref) {
   return repo.shops(ShopQuery(lat: loc.latitude, lng: loc.longitude, perPage: 12, sort: loc.hasPoint ? 'distance' : 'newest'));
 });
 
+/// Home: registered merchants for the "Our partners" row.
+final partnersProvider = FutureProvider.autoDispose<List<Shop>>((ref) {
+  final loc = ref.watch(locationProvider.select((l) => (latitude: l.latitude, longitude: l.longitude)));
+  final repo = ref.watch(discoveryRepositoryProvider);
+  final link = ref.keepAlive();
+  final timer = Timer(const Duration(minutes: 3), link.close);
+  ref.onDispose(timer.cancel);
+  return repo.partners(lat: loc.latitude, lng: loc.longitude);
+});
+
+/// Home: admin promo banners. Cached a few minutes like the other home data.
+final homeBannersProvider = FutureProvider.autoDispose<List<AdBanner>>((ref) {
+  final link = ref.keepAlive();
+  final timer = Timer(const Duration(minutes: 5), link.close);
+  ref.onDispose(timer.cancel);
+  return ref.watch(discoveryRepositoryProvider).banners();
+});
+
 final featuredOffersProvider = FutureProvider.autoDispose<Paged<Offer>>((ref) {
   final link = ref.keepAlive();
   final timer = Timer(const Duration(minutes: 3), link.close);

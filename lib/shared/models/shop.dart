@@ -307,3 +307,19 @@ class Paged<T> {
   final int total;
   bool get hasMore => page < lastPage;
 }
+
+/// Admin-managed promo image on the customer home screen. Display only.
+class AdBanner {
+  const AdBanner({required this.id, required this.image, this.title, this.link});
+  final int id;
+  final String image;
+  final String? title;
+  final String? link;
+
+  factory AdBanner.fromJson(Map<String, dynamic> j) => AdBanner(
+        id: toInt(j['id']),
+        image: toStr(j['image']) ?? '',
+        title: toStr(j['title']),
+        link: toStr(j['link']),
+      );
+}

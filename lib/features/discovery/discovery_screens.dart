@@ -19,6 +19,7 @@ import '../auth/session_controller.dart';
 import '../customer/balances_screen.dart';
 import 'discovery_providers.dart';
 import 'discovery_widgets.dart';
+import 'home_widgets.dart';
 import 'location_controller.dart';
 
 // ── Home ────────────────────────────────────────────────────────────────────
@@ -28,7 +29,8 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final nearby = ref.watch(nearbyShopsProvider);
+    final partners = ref.watch(partnersProvider);
+    final banners = ref.watch(homeBannersProvider);
     final offers = ref.watch(featuredOffersProvider);
     final cats = ref.watch(categoriesProvider);
     final session = ref.watch(sessionProvider).value;
@@ -118,7 +120,32 @@ class HomeScreen extends ConsumerWidget {
                 orElse: () => const SizedBox.shrink(),
               ),
             ),
+            // ── Ad banners (admin managed; hidden when there are none) ─────
+            SliverToBoxAdapter(
+              child: banners.maybeWhen(
+                data: (b) => b.isEmpty ? const SizedBox.shrink() : AdBannerCarousel(banners: b),
+                orElse: () => const SizedBox.shrink(),
+              ),
+            ),
             if (session == null) const SliverToBoxAdapter(child: HowItWorksStrip()),
+            // ── Our partners ──────────────────────────────────────────────
+            SliverToBoxAdapter(
+              child: SectionHeader(
+                title: 'Our partners',
+                subtitle: loc.hasPoint ? 'Shops on YanoClub, closest first' : 'Shops where your YanoClub QR earns rewards',
+                actionLabel: 'See all',
+                onAction: () => context.go('/explore'),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: partners.when(
+                loading: () => const PartnersSkeleton(),
+                error: (e, _) => Padding(padding: const EdgeInsets.symmetric(horizontal: Space.page), child: InlineError(error: e, onRetry: () => ref.invalidate(partnersProvider))),
+                data: (list) => list.isEmpty
+                    ? const EmptyState(icon: LucideIcons.store, title: 'Partners coming soon', message: 'Shops near you are joining YanoClub. Check back shortly.', compact: true)
+                    : PartnersRow(shops: list),
+              ),
+            ),
             // ── Offers ────────────────────────────────────────────────────
             SliverToBoxAdapter(
               child: offers.maybeWhen(
@@ -146,29 +173,6 @@ class HomeScreen extends ConsumerWidget {
                 ),
                 orElse: () => const SizedBox.shrink(),
               ),
-            ),
-            // ── Nearby shops ──────────────────────────────────────────────
-            SliverToBoxAdapter(
-              child: SectionHeader(
-                title: loc.hasPoint ? 'Nearby shops' : 'Shops on YanoClub',
-                subtitle: loc.hasPoint ? 'Closest to you first' : 'Set a location to sort by distance',
-                actionLabel: 'See all',
-                onAction: () => context.go('/explore'),
-              ),
-            ),
-            nearby.when(
-              loading: () => const SliverToBoxAdapter(child: SkeletonList(count: 3, padding: EdgeInsets.symmetric(horizontal: Space.page))),
-              error: (e, _) => SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.symmetric(horizontal: Space.page), child: InlineError(error: e, onRetry: () => ref.invalidate(nearbyShopsProvider)))),
-              data: (p) => p.items.isEmpty
-                  ? const SliverToBoxAdapter(child: EmptyState(icon: LucideIcons.store, title: 'No shops here yet', message: 'Try another area or browse all shops.', compact: true))
-                  : SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: Space.page),
-                      sliver: SliverList.separated(
-                        itemCount: p.items.length.clamp(0, 6),
-                        separatorBuilder: (_, __) => const SizedBox(height: Space.md),
-                        itemBuilder: (_, i) => ShopCard(shop: p.items[i], index: i),
-                      ),
-                    ),
             ),
             SliverToBoxAdapter(
               child: session == null

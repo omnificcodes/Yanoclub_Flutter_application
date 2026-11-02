@@ -108,6 +108,21 @@ class DiscoveryRepository {
     );
   }
 
+  /// Registered YanoClub merchants only (no directory listings): the "Our partners"
+  /// row on Home. Nearest first when a point is known, newest otherwise.
+  Future<List<Shop>> partners({double? lat, double? lng, int perPage = 12}) async {
+    final hasPoint = lat != null && lng != null;
+    final q = ShopQuery(lat: lat, lng: lng, perPage: perPage, sort: hasPoint ? 'distance' : 'newest');
+    final r = await _api.get('/public/shops', query: q.toQuery(), noAuth: true);
+    return listOfMaps(r['data']).map(Shop.fromJson).where((s) => !s.isDirectory).toList();
+  }
+
+  /// Live home-screen banners in display order; empty when the admin has none.
+  Future<List<AdBanner>> banners() async {
+    final r = await _api.get('/public/banners', noAuth: true);
+    return listOfMaps(r['data']).map(AdBanner.fromJson).where((b) => b.image.isNotEmpty).toList();
+  }
+
   Future<Offer> offer(int id) async {
     final r = await _api.get('/public/offers/$id', noAuth: true);
     return Offer.fromJson(mapOf(r['data']));
