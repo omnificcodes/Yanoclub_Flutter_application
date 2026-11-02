@@ -21,6 +21,7 @@ import '../auth/session_controller.dart';
 import '../discovery/discovery_widgets.dart';
 import '../stamp_cards/stamp_card_widgets.dart';
 import 'industry.dart';
+import 'customer_insights.dart';
 import 'merchant_providers.dart';
 
 // ── Lookup sheet (phone search → register) ──────────────────────────────────
@@ -327,6 +328,7 @@ class _MerchantCustomerDetailScreenState extends ConsumerState<MerchantCustomerD
     ref.invalidate(merchantClaimablesProvider(widget.customerId));
     ref.invalidate(merchantCustomerStampsProvider(widget.customerId));
     ref.invalidate(merchantCustomerActivityProvider(widget.customerId));
+    ref.invalidate(merchantCustomerSummaryProvider(widget.customerId));
     ref.invalidate(merchantTransactionsProvider);
   }
 
@@ -462,6 +464,13 @@ class _MerchantCustomerDetailScreenState extends ConsumerState<MerchantCustomerD
                 ],
               ]),
             ),
+
+            // Everything this shop knows about the customer
+            ref.watch(merchantCustomerSummaryProvider(id)).when(
+                  loading: () => const Padding(padding: EdgeInsets.only(top: Space.lg), child: SkeletonCard(height: 200)),
+                  error: (e, _) => Padding(padding: const EdgeInsets.only(top: Space.lg), child: InlineError(error: e, onRetry: _refresh)),
+                  data: (s) => CustomerInsights(summary: s),
+                ),
 
             // Stamp cards
             stamps.when(

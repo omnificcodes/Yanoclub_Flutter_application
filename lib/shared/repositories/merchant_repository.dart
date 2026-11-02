@@ -234,6 +234,37 @@ class TransactionsPage {
   bool get hasMore => page < lastPage;
 }
 
+/// Counts and totals for one customer at this shop (merchant customer page).
+class CustomerSummary {
+  const CustomerSummary(this.raw);
+  final Map<String, dynamic> raw;
+
+  Map<String, dynamic> _m(String k) => mapOf(raw[k]);
+  Map<String, dynamic> get customer => _m('customer');
+  Map<String, dynamic> get sales => _m('sales');
+  Map<String, dynamic> get points => _m('points');
+  Map<String, dynamic> get cashback => _m('cashback');
+  Map<String, dynamic> get vouchers => _m('vouchers');
+  Map<String, dynamic> get coupons => _m('coupons');
+  Map<String, dynamic> get giftCards => _m('gift_cards');
+  Map<String, dynamic> get catalog => _m('catalog');
+  Map<String, dynamic> get stampCards => _m('stamp_cards');
+  double get wallet => toDouble(raw['wallet']) ?? 0;
+  int get referrals => toInt(raw['referrals']);
+  int get reviews => toInt(raw['reviews']);
+  String get currency => toStr(raw['currency']) ?? '₹';
+
+  int get salesCount => toInt(sales['count']);
+  double get salesTotal => toDouble(sales['total']) ?? 0;
+  double get averageBill => toDouble(sales['average']) ?? 0;
+  double get biggestBill => toDouble(sales['biggest']) ?? 0;
+  DateTime? get firstVisit => Fmt.parseDate(sales['first_at']);
+  DateTime? get lastVisit => Fmt.parseDate(sales['last_at']);
+  DateTime? get joinedAt => Fmt.parseDate(customer['joined_at']);
+
+  factory CustomerSummary.fromJson(Map<String, dynamic> j) => CustomerSummary(j);
+}
+
 class Claimables {
   const Claimables({required this.availablePoints, required this.expiredPoints, required this.currency, required this.valuePerPoint, this.cashbacks = const [], this.vouchers = const [], this.catalog = const []});
   final int availablePoints;
@@ -303,6 +334,9 @@ class MerchantRepository {
     }).toList();
     return Paged(items: items, page: toInt(d['current_page'], 1), lastPage: toInt(d['last_page'], 1), total: toInt(d['total']));
   }
+
+  Future<CustomerSummary> customerSummary(int customerId) async =>
+      CustomerSummary.fromJson(mapOf((await _api.get('/mobile/merchant/customers/$customerId/summary', query: {'key': key}))['data']));
 
   Future<Map<String, dynamic>> recentActivity(int customerId) async =>
       mapOf((await _api.get('/customer/recent-activity', query: {'key': key, 'customer_id': customerId}))['data']);

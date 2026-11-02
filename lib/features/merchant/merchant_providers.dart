@@ -19,6 +19,7 @@ final merchantSettingsProvider = FutureProvider<Map<String, dynamic>>((ref) => m
 final merchantClaimablesProvider = FutureProvider.family<Claimables, int>((ref, customerId) => merchantRepo(ref).claimables(customerId));
 final merchantCustomerStampsProvider = FutureProvider.family<List<CustomerStampCard>, int>((ref, customerId) => merchantRepo(ref).customerStampCards(customerId));
 final merchantCustomerActivityProvider = FutureProvider.family<Map<String, dynamic>, int>((ref, customerId) => merchantRepo(ref).recentActivity(customerId));
+final merchantCustomerSummaryProvider = FutureProvider.family<CustomerSummary, int>((ref, customerId) => merchantRepo(ref).customerSummary(customerId));
 
 /// Last customers served this session, for quick re-selection at the counter.
 class RecentCustomers extends Notifier<List<PosCustomer>> {
@@ -61,6 +62,7 @@ void refreshAfterSale(WidgetRef ref, int customerId) {
   ref.invalidate(merchantClaimablesProvider(customerId));
   ref.invalidate(merchantCustomerStampsProvider(customerId));
   ref.invalidate(merchantCustomerActivityProvider(customerId));
+  ref.invalidate(merchantCustomerSummaryProvider(customerId));
 }
 
 final merchantCatalogProvider = FutureProvider<Catalog>((ref) => merchantRepo(ref).catalog());
