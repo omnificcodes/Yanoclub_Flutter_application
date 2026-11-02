@@ -18,7 +18,7 @@ void main() {
     expect(AdBanner.fromJson({'id': 4, 'image': null}).image, '');
   });
 
-  testWidgets('banner strip: one page per banner, vertical, dots track the index', (tester) async {
+  testWidgets('banner strip: one page per banner, horizontal, dots track the index', (tester) async {
     final banners = [
       const AdBanner(id: 1, image: 'https://example.test/a.png', title: 'First'),
       const AdBanner(id: 2, image: 'https://example.test/b.png', title: 'Second', link: 'https://yanoclub.com'),
@@ -26,10 +26,10 @@ void main() {
     await tester.pumpWidget(_wrap(AdBannerCarousel(banners: banners), reduceMotion: true));
     await tester.pump();
     final pv = tester.widget<PageView>(find.byType(PageView));
-    expect(pv.scrollDirection, Axis.vertical);
+    expect(pv.scrollDirection, Axis.horizontal);
     expect(find.bySemanticsLabel('First'), findsOneWidget);
-    // Swipe up to the second banner.
-    await tester.fling(find.byType(PageView), const Offset(0, -300), 900);
+    // Swipe left to the second banner.
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 900);
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Second'), findsOneWidget);
     expect(tester.takeException(), isNull);

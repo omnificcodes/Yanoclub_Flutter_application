@@ -15,9 +15,9 @@ import '../merchant/industry.dart';
 
 // ── Ad banners ──────────────────────────────────────────────────────────────
 
-/// Admin promo images under the categories. Pages vertically: one banner fills
-/// the strip and the next one peeks in below, like a stacked deck. Auto-advances
-/// every few seconds unless the OS asks for reduced motion; a swipe pauses it.
+/// Admin promo images under the categories. Slides horizontally: one banner
+/// fills the strip and the next peeks in at the right. Auto-advances every few
+/// seconds unless the OS asks for reduced motion; a touch pauses it.
 class AdBannerCarousel extends StatefulWidget {
   const AdBannerCarousel({super.key, required this.banners, this.height = 150});
   final List<AdBanner> banners;
@@ -28,7 +28,7 @@ class AdBannerCarousel extends StatefulWidget {
 }
 
 class _AdBannerCarouselState extends State<AdBannerCarousel> {
-  late final PageController _page = PageController(viewportFraction: 0.86);
+  late final PageController _page = PageController(viewportFraction: 0.88);
   Timer? _timer;
   int _index = 0;
   bool _userTouched = false;
@@ -70,58 +70,59 @@ class _AdBannerCarouselState extends State<AdBannerCarousel> {
     final items = widget.banners;
     if (items.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.page, Space.xl, Space.page, 0),
-      child: SizedBox(
-        height: widget.height,
-        child: Row(children: [
-          Expanded(
-            child: Listener(
-              onPointerDown: (_) => _userTouched = true,
-              onPointerUp: (_) {
-                _userTouched = false;
-                _arm();
-              },
-              child: PageView.builder(
-                controller: _page,
-                scrollDirection: Axis.vertical,
-                itemCount: items.length,
-                onPageChanged: (i) => setState(() => _index = i),
-                itemBuilder: (_, i) {
-                  final b = items[i];
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Semantics(
-                      label: b.title ?? 'Promotion',
-                      button: b.link != null,
-                      child: PressScale(
-                        onTap: b.link == null ? null : () => _open(b),
-                        child: Container(
-                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(Radii.lg), boxShadow: Shadows.card),
-                          clipBehavior: Clip.antiAlias,
-                          child: NetImage(url: b.image, radius: 0, width: double.infinity, height: double.infinity, fallbackIcon: LucideIcons.image),
-                        ),
+      padding: const EdgeInsets.only(top: Space.xl),
+      child: Column(children: [
+        SizedBox(
+          height: widget.height,
+          child: Listener(
+            onPointerDown: (_) => _userTouched = true,
+            onPointerUp: (_) {
+              _userTouched = false;
+              _arm();
+            },
+            // Horizontal paging; the page controller's viewport fraction leaves the
+            // next banner peeking in at the right edge.
+            child: PageView.builder(
+              controller: _page,
+              scrollDirection: Axis.horizontal,
+              padEnds: false,
+              itemCount: items.length,
+              onPageChanged: (i) => setState(() => _index = i),
+              itemBuilder: (_, i) {
+                final b = items[i];
+                return Padding(
+                  padding: EdgeInsets.only(left: i == 0 ? Space.page : 6, right: i == items.length - 1 ? Space.page : 6),
+                  child: Semantics(
+                    label: b.title ?? 'Promotion',
+                    button: b.link != null,
+                    child: PressScale(
+                      onTap: b.link == null ? null : () => _open(b),
+                      child: Container(
+                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(Radii.lg), boxShadow: Shadows.card),
+                        clipBehavior: Clip.antiAlias,
+                        child: NetImage(url: b.image, radius: 0, width: double.infinity, height: double.infinity, fallbackIcon: LucideIcons.image),
                       ),
                     ),
-                  );
-                },
-              ),
+                  ),
+                );
+              },
             ),
           ),
-          if (items.length > 1) ...[
-            const SizedBox(width: 10),
-            Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              for (var i = 0; i < items.length; i++)
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 220),
-                  margin: const EdgeInsets.symmetric(vertical: 3),
-                  width: 6,
-                  height: i == _index ? 22 : 6,
-                  decoration: BoxDecoration(color: i == _index ? AppColors.blueDeep : AppColors.slate300, borderRadius: BorderRadius.circular(3)),
-                ),
-            ]),
-          ],
-        ]),
-      ),
+        ),
+        if (items.length > 1) ...[
+          const SizedBox(height: 10),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            for (var i = 0; i < items.length; i++)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                height: 6,
+                width: i == _index ? 22 : 6,
+                decoration: BoxDecoration(color: i == _index ? AppColors.blueDeep : AppColors.slate300, borderRadius: BorderRadius.circular(3)),
+              ),
+          ]),
+        ],
+      ]),
     );
   }
 }
