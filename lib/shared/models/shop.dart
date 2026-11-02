@@ -11,6 +11,9 @@ class EarnRule {
   bool get isPercentage => rewardType == 'percentage';
   bool get isRegisterBonus => name == 'Register Bonus';
 
+  /// "10%" or "50 pts": the headline number for a stat tile.
+  String describeShort() => isPercentage ? '${rewardValue % 1 == 0 ? rewardValue.toInt() : rewardValue}%' : '${Fmt.points(rewardValue)} pts';
+
   /// "10% back in points on every bill", "50 points on bills over ₹1,000"
   String describe(String currency) {
     final value = isPercentage ? '${rewardValue % 1 == 0 ? rewardValue.toInt() : rewardValue}% back in points' : '${Fmt.points(rewardValue)} points';
@@ -20,12 +23,12 @@ class EarnRule {
   }
 
   factory EarnRule.fromJson(Map<String, dynamic> j) => EarnRule(
-        name: toStr(j['name']) ?? '',
-        rewardType: toStr(j['reward_type']) ?? 'fixed',
-        rewardValue: toDouble(j['reward_value']) ?? 0,
-        minPurchase: toDouble(j['min_purchase_amount']) ?? 0,
-        pointsValidity: j['points_validity'] == null ? null : toInt(j['points_validity']),
-      );
+    name: toStr(j['name']) ?? '',
+    rewardType: toStr(j['reward_type']) ?? 'fixed',
+    rewardValue: toDouble(j['reward_value']) ?? 0,
+    minPurchase: toDouble(j['min_purchase_amount']) ?? 0,
+    pointsValidity: j['points_validity'] == null ? null : toInt(j['points_validity']),
+  );
 }
 
 class Shop {
@@ -94,36 +97,54 @@ class Shop {
   }
 
   factory Shop.fromJson(Map<String, dynamic> j) => Shop(
-        id: toInt(j['id']),
-        name: toStr(j['name']) ?? 'Shop',
-        slug: toStr(j['slug']),
-        category: toStr(j['category']),
-        categoryLabel: toStr(j['category_label']),
-        subtitle: toStr(j['subtitle']),
-        logo: toStr(j['logo']),
-        cover: toStr(j['cover']),
-        address: toStr(j['address']),
-        latitude: toDouble(j['latitude']),
-        longitude: toDouble(j['longitude']),
-        distanceKm: toDouble(j['distance_km']),
-        currency: toStr(j['currency']) ?? '₹',
-        earnRules: listOfMaps(j['earn_rules']).map(EarnRule.fromJson).toList(),
-        stampCards: toInt(j['stamp_cards']),
-        offers: toInt(j['offers']),
-        source: toStr(j['source']) ?? 'yanoclub',
-        isVerified: j['is_verified'] is bool ? j['is_verified'] as bool : (toStr(j['source']) ?? 'yanoclub') == 'yanoclub',
-        phone: toStr(j['phone']),
-        website: toStr(j['website']),
-        openingHours: toStr(j['opening_hours']),
-        registerUrl: toStr(j['register_url']),
-      );
+    id: toInt(j['id']),
+    name: toStr(j['name']) ?? 'Shop',
+    slug: toStr(j['slug']),
+    category: toStr(j['category']),
+    categoryLabel: toStr(j['category_label']),
+    subtitle: toStr(j['subtitle']),
+    logo: toStr(j['logo']),
+    cover: toStr(j['cover']),
+    address: toStr(j['address']),
+    latitude: toDouble(j['latitude']),
+    longitude: toDouble(j['longitude']),
+    distanceKm: toDouble(j['distance_km']),
+    currency: toStr(j['currency']) ?? '₹',
+    earnRules: listOfMaps(j['earn_rules']).map(EarnRule.fromJson).toList(),
+    stampCards: toInt(j['stamp_cards']),
+    offers: toInt(j['offers']),
+    source: toStr(j['source']) ?? 'yanoclub',
+    isVerified: j['is_verified'] is bool ? j['is_verified'] as bool : (toStr(j['source']) ?? 'yanoclub') == 'yanoclub',
+    phone: toStr(j['phone']),
+    website: toStr(j['website']),
+    openingHours: toStr(j['opening_hours']),
+    registerUrl: toStr(j['register_url']),
+  );
 
   Shop copyWith({double? distanceKm}) => Shop(
-        id: id, name: name, slug: slug, category: category, categoryLabel: categoryLabel, subtitle: subtitle, logo: logo, cover: cover,
-        address: address, latitude: latitude, longitude: longitude, distanceKm: distanceKm ?? this.distanceKm, currency: currency,
-        earnRules: earnRules, stampCards: stampCards, offers: offers,
-        source: source, isVerified: isVerified, phone: phone, website: website, openingHours: openingHours, registerUrl: registerUrl,
-      );
+    id: id,
+    name: name,
+    slug: slug,
+    category: category,
+    categoryLabel: categoryLabel,
+    subtitle: subtitle,
+    logo: logo,
+    cover: cover,
+    address: address,
+    latitude: latitude,
+    longitude: longitude,
+    distanceKm: distanceKm ?? this.distanceKm,
+    currency: currency,
+    earnRules: earnRules,
+    stampCards: stampCards,
+    offers: offers,
+    source: source,
+    isVerified: isVerified,
+    phone: phone,
+    website: website,
+    openingHours: openingHours,
+    registerUrl: registerUrl,
+  );
 }
 
 class StampCardTemplate {
@@ -135,12 +156,12 @@ class StampCardTemplate {
   final List<Milestone> milestones;
 
   factory StampCardTemplate.fromJson(Map<String, dynamic> j) => StampCardTemplate(
-        id: toInt(j['id']),
-        name: toStr(j['name']) ?? 'Stamp card',
-        totalStamps: toInt(j['total_stamps']),
-        finalReward: toStr(j['final_reward']),
-        milestones: listOfMaps(j['milestones']).map(Milestone.fromJson).toList(),
-      );
+    id: toInt(j['id']),
+    name: toStr(j['name']) ?? 'Stamp card',
+    totalStamps: toInt(j['total_stamps']),
+    finalReward: toStr(j['final_reward']),
+    milestones: listOfMaps(j['milestones']).map(Milestone.fromJson).toList(),
+  );
 }
 
 class Milestone {
@@ -163,14 +184,14 @@ class CatalogReward {
   bool get visitBased => requiredVisits > 0;
 
   factory CatalogReward.fromJson(Map<String, dynamic> j) => CatalogReward(
-        id: toInt(j['id']),
-        name: toStr(j['name']) ?? '',
-        type: toStr(j['type']),
-        description: toStr(j['description']),
-        requiredPoints: toInt(j['required_points']),
-        requiredVisits: toInt(j['required_visits']),
-        image: toStr(j['image']),
-      );
+    id: toInt(j['id']),
+    name: toStr(j['name']) ?? '',
+    type: toStr(j['type']),
+    description: toStr(j['description']),
+    requiredPoints: toInt(j['required_points']),
+    requiredVisits: toInt(j['required_visits']),
+    image: toStr(j['image']),
+  );
 }
 
 class ShopDetail {
@@ -194,6 +215,13 @@ class ShopDetail {
     this.giftCards = const [],
     this.catalog = const [],
     this.referral,
+    this.tagline,
+    this.whatsapp,
+    this.establishedYear,
+    this.amenities = const [],
+    this.gallery = const [],
+    this.openingHours,
+    this.openNow,
   });
 
   final Shop shop;
@@ -216,31 +244,96 @@ class ShopDetail {
   final List<CatalogReward> catalog;
   final Map<String, dynamic>? referral;
 
+  // Shop page details (Nov 2026). Null/empty when the merchant never filled them in.
+  final String? tagline;
+  final String? whatsapp;
+  final int? establishedYear;
+  final List<String> amenities;
+  final List<String> gallery;
+  final List<OpeningDay>? openingHours;
+  final bool? openNow;
+
+  /// Today's row, matching the server's India-time day.
+  OpeningDay? get hoursToday {
+    final days = openingHours;
+    if (days == null) return null;
+    final key = const ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'][DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30)).weekday - 1];
+    for (final d in days) {
+      if (d.day == key) return d;
+    }
+    return null;
+  }
+
   factory ShopDetail.fromJson(Map<String, dynamic> j) => ShopDetail(
-        shop: Shop.fromJson(j),
-        bio: toStr(j['bio']),
-        contactPhone: toStr(j['contact_phone']),
-        website: toStr(j['website']),
-        instagram: toStr(j['instagram']),
-        facebook: toStr(j['facebook']),
-        googleMapLink: toStr(j['google_map_link']),
-        googleReviewLink: toStr(j['google_review_link']),
-        pointValue: toDouble(j['point_value']) ?? 1,
-        valuePerPoint: toDouble(j['value_per_point']) ?? 0,
-        minimumRedeemPoints: toInt(j['minimum_redeem_points']),
-        googleReviewPoint: toDouble(j['google_review_point']) ?? 0,
-        stampCards: listOfMaps(j['stamp_card_list']).map(StampCardTemplate.fromJson).toList(),
-        offers: listOfMaps(j['offer_list']).map(Offer.fromJson).toList(),
-        cashbacks: listOfMaps(j['cashbacks']),
-        coupons: listOfMaps(j['coupons']),
-        giftCards: listOfMaps(j['gift_cards']),
-        catalog: listOfMaps(j['rewards_catalog']).map(CatalogReward.fromJson).toList(),
-        referral: j['referral'] is Map ? mapOf(j['referral']) : null,
-      );
+    shop: Shop.fromJson(j),
+    bio: toStr(j['bio']),
+    contactPhone: toStr(j['contact_phone']),
+    website: toStr(j['website']),
+    instagram: toStr(j['instagram']),
+    facebook: toStr(j['facebook']),
+    googleMapLink: toStr(j['google_map_link']),
+    googleReviewLink: toStr(j['google_review_link']),
+    pointValue: toDouble(j['point_value']) ?? 1,
+    valuePerPoint: toDouble(j['value_per_point']) ?? 0,
+    minimumRedeemPoints: toInt(j['minimum_redeem_points']),
+    googleReviewPoint: toDouble(j['google_review_point']) ?? 0,
+    stampCards: listOfMaps(j['stamp_card_list']).map(StampCardTemplate.fromJson).toList(),
+    offers: listOfMaps(j['offer_list']).map(Offer.fromJson).toList(),
+    cashbacks: listOfMaps(j['cashbacks']),
+    coupons: listOfMaps(j['coupons']),
+    giftCards: listOfMaps(j['gift_cards']),
+    catalog: listOfMaps(j['rewards_catalog']).map(CatalogReward.fromJson).toList(),
+    referral: j['referral'] is Map ? mapOf(j['referral']) : null,
+    tagline: toStr(j['tagline']),
+    whatsapp: toStr(j['whatsapp']),
+    establishedYear: j['established_year'] == null ? null : toInt(j['established_year']),
+    amenities: j['amenities'] is List ? (j['amenities'] as List).map((e) => e.toString()).toList() : const [],
+    gallery: j['gallery'] is List ? (j['gallery'] as List).map((e) => e.toString()).where((e) => e.isNotEmpty).toList() : const [],
+    openingHours: j['opening_hours'] is List ? listOfMaps(j['opening_hours']).map(OpeningDay.fromJson).toList() : null,
+    openNow: j['open_now'] is bool ? j['open_now'] as bool : null,
+  );
+}
+
+/// One row of a shop's weekly opening hours.
+class OpeningDay {
+  const OpeningDay({required this.day, required this.label, required this.closed, this.open, this.close});
+  final String day; // mon..sun
+  final String label;
+  final bool closed;
+  final String? open; // HH:mm
+  final String? close;
+
+  /// "9 AM – 9:30 PM" or "Closed".
+  String get text => closed || open == null || close == null ? 'Closed' : '${fmtTime(open!)} – ${fmtTime(close!)}';
+
+  /// "09:30" -> "9:30 AM".
+  static String fmtTime(String hhmm) {
+    final parts = hhmm.split(':');
+    final h = int.tryParse(parts[0]) ?? 0;
+    final m = parts.length > 1 ? parts[1] : '00';
+    final suffix = h >= 12 ? 'PM' : 'AM';
+    final h12 = h % 12 == 0 ? 12 : h % 12;
+    return m == '00' ? '$h12 $suffix' : '$h12:$m $suffix';
+  }
+
+  factory OpeningDay.fromJson(Map<String, dynamic> j) =>
+      OpeningDay(day: toStr(j['day']) ?? '', label: toStr(j['label']) ?? '', closed: j['closed'] == true, open: toStr(j['open']), close: toStr(j['close']));
 }
 
 class Offer {
-  const Offer({required this.id, required this.title, this.description, this.image, this.categoryId, this.createdAt, this.businessId, this.businessName, this.businessLogo, this.currency, this.businessCategoryLabel});
+  const Offer({
+    required this.id,
+    required this.title,
+    this.description,
+    this.image,
+    this.categoryId,
+    this.createdAt,
+    this.businessId,
+    this.businessName,
+    this.businessLogo,
+    this.currency,
+    this.businessCategoryLabel,
+  });
   final int id;
   final String title;
   final String? description;
@@ -291,12 +384,8 @@ class OfferCategory {
   /// Worth showing as a filter: has offers, or the server did not say.
   bool get hasOffers => offers == null || offers! > 0;
 
-  factory OfferCategory.fromJson(Map<String, dynamic> j) => OfferCategory(
-        id: toInt(j['id']),
-        name: toStr(j['name']) ?? '',
-        image: toStr(j['image']),
-        offers: j.containsKey('offers') ? toInt(j['offers']) : null,
-      );
+  factory OfferCategory.fromJson(Map<String, dynamic> j) =>
+      OfferCategory(id: toInt(j['id']), name: toStr(j['name']) ?? '', image: toStr(j['image']), offers: j.containsKey('offers') ? toInt(j['offers']) : null);
 }
 
 class Paged<T> {
@@ -316,10 +405,5 @@ class AdBanner {
   final String? title;
   final String? link;
 
-  factory AdBanner.fromJson(Map<String, dynamic> j) => AdBanner(
-        id: toInt(j['id']),
-        image: toStr(j['image']) ?? '',
-        title: toStr(j['title']),
-        link: toStr(j['link']),
-      );
+  factory AdBanner.fromJson(Map<String, dynamic> j) => AdBanner(id: toInt(j['id']), image: toStr(j['image']) ?? '', title: toStr(j['title']), link: toStr(j['link']));
 }
