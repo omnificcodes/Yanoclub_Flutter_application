@@ -104,7 +104,6 @@ class HomeScreen extends ConsumerWidget {
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 30)),
-            const SliverToBoxAdapter(child: LocationNudge()),
             // ── Categories ────────────────────────────────────────────────
             SliverToBoxAdapter(
               child: cats.maybeWhen(
@@ -299,76 +298,141 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     final loc = ref.watch(locationProvider);
     final t = Theme.of(context).textTheme;
 
+    final filtered = (s.query.category != null) || _search.text.trim().isNotEmpty;
+    final selectedCat = cats?.shop.where((c) => c.slug == s.query.category).firstOrNull;
+    final sort = s.query.sort ?? (loc.hasPoint ? 'distance' : 'newest');
+
+    void clearFilters() {
+      _search.clear();
+      setState(() {});
+      ref.read(shopListProvider.notifier).load(ref.read(shopListProvider).query.copyWith(q: '', clearCategory: true, page: 1));
+    }
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Explore'),
-        actions: [
-          Padding(padding: const EdgeInsets.only(right: Space.sm), child: const LocationBar()),
-        ],
-      ),
+      backgroundColor: AppColors.background,
       body: RefreshIndicator(
         color: AppColors.blue,
+        edgeOffset: 140,
         onRefresh: () => ref.read(shopListProvider.notifier).refresh(),
         child: CustomScrollView(
           controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
           slivers: [
+            // ── Header: title, location, search floating over the edge ────
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(Space.page, Space.xs, Space.page, Space.md),
-                child: SearchField(
-                  controller: _search,
-                  onChanged: (v) {
-                    setState(() {});
-                    _debounce(() => ref.read(shopListProvider.notifier).search(v));
-                  },
-                  onClear: () {
-                    _search.clear();
-                    setState(() {});
-                    ref.read(shopListProvider.notifier).search('');
-                  },
-                ),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    decoration: const BoxDecoration(gradient: AppColors.brandGradient, borderRadius: BorderRadius.vertical(bottom: Radius.circular(30))),
+                    child: Stack(children: [
+                      const Positioned.fill(child: ClipRRect(borderRadius: BorderRadius.vertical(bottom: Radius.circular(30)), child: GlowBlobs())),
+                      SafeArea(
+                        bottom: false,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(Space.page, Space.sm, Space.page, 44),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text('Explore', style: t.headlineMedium?.copyWith(color: Colors.white, fontSize: 26)),
+                                const SizedBox(height: 2),
+                                Text(
+                                  s.loading ? 'Finding shops…' : '${Fmt.plural(s.total, 'shop')}${selectedCat != null ? ' · ${selectedCat.label}' : ''}',
+                                  style: t.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.85)),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ])),
+                              const SizedBox(width: Space.sm),
+                              Container(
+                                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(Radii.md), border: Border.all(color: Colors.white24)),
+                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                                child: const LocationBar(light: true),
+                              ),
+                            ]),
+                          ]),
+                        ),
+                      ),
+                    ]),
+                  ),
+                  Positioned(
+                    left: Space.page,
+                    right: Space.page,
+                    bottom: -26,
+                    child: SearchField(
+                      controller: _search,
+                      elevated: true,
+                      onChanged: (v) {
+                        setState(() {});
+                        _debounce(() => ref.read(shopListProvider.notifier).search(v));
+                      },
+                      onClear: () {
+                        _search.clear();
+                        setState(() {});
+                        ref.read(shopListProvider.notifier).search('');
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
-            if (cats != null) SliverToBoxAdapter(child: CategoryChips(categories: cats.shop, selected: s.query.category, onSelected: (c) => ref.read(shopListProvider.notifier).setCategory(c))),
+            const SliverToBoxAdapter(child: SizedBox(height: 40)),
+            // ── Location prompt (only here, only until a point is known) ──
+            if (!loc.hasPoint)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
+                  child: _LocationPrompt(status: loc.status),
+                ),
+              ),
+            // ── Categories ────────────────────────────────────────────────
+            if (cats != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: Space.sm),
+                  child: CategoryChips(categories: cats.shop, selected: s.query.category, onSelected: (c) => ref.read(shopListProvider.notifier).setCategory(c)),
+                ),
+              ),
+            // ── Sort pills ────────────────────────────────────────────────
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, Space.sm),
+                padding: const EdgeInsets.fromLTRB(Space.page, Space.sm, Space.page, Space.md),
                 child: Row(children: [
-                  Expanded(child: Text(s.loading ? 'Finding shops…' : Fmt.plural(s.total, 'shop'), style: t.bodySmall?.copyWith(color: AppColors.slate500))),
-                  _SortMenu(
-                    value: s.query.sort ?? (loc.hasPoint ? 'distance' : 'newest'),
-                    distanceEnabled: loc.hasPoint,
-                    onChanged: (v) => ref.read(shopListProvider.notifier).setSort(v),
+                  Text('Sort', style: t.labelMedium?.copyWith(color: AppColors.slate500)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _SortPills(
+                      value: sort,
+                      distanceEnabled: loc.hasPoint,
+                      onChanged: (v) => ref.read(shopListProvider.notifier).setSort(v),
+                      onNeedLocation: () => showLocationSheet(context, ref),
+                    ),
                   ),
+                  if (filtered)
+                    TextButton(
+                      onPressed: clearFilters,
+                      style: TextButton.styleFrom(minimumSize: const Size(0, 32), padding: const EdgeInsets.symmetric(horizontal: 8), foregroundColor: AppColors.blue),
+                      child: const Text('Clear'),
+                    ),
                 ]),
               ),
             ),
+            // ── Results ───────────────────────────────────────────────────
             if (s.loading)
               const SliverToBoxAdapter(child: SkeletonList(count: 5, padding: EdgeInsets.symmetric(horizontal: Space.page)))
             else if (s.error != null)
               SliverFillRemaining(hasScrollBody: false, child: ErrorState(error: s.error!, onRetry: () => ref.read(shopListProvider.notifier).refresh()))
             else if (s.items.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: EmptyState(
-                  icon: LucideIcons.searchX,
-                  title: 'No shops match',
-                  message: 'Try a different word or clear the category filter.',
-                  actionLabel: 'Clear filters',
-                  action: () {
-                    _search.clear();
-                    ref.read(shopListProvider.notifier).load(ref.read(shopListProvider).query.copyWith(q: '', clearCategory: true, page: 1));
-                  },
-                ),
-              )
+              SliverFillRemaining(hasScrollBody: false, child: _NoShopsState(filtered: filtered, onClear: clearFilters))
             else
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 120),
                 sliver: SliverList.separated(
                   itemCount: s.items.length + (s.hasMore ? 1 : 0),
                   separatorBuilder: (_, __) => const SizedBox(height: Space.md),
-                  itemBuilder: (_, i) => i < s.items.length ? ShopCard(shop: s.items[i]) : const Padding(padding: EdgeInsets.all(Space.lg), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)))),
+                  itemBuilder: (_, i) => i < s.items.length
+                      ? ShopCard(shop: s.items[i], index: i < 8 ? i : 0)
+                      : const Padding(padding: EdgeInsets.all(Space.lg), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)))),
                 ),
               ),
           ],
@@ -378,24 +442,140 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   }
 }
 
-class _SortMenu extends StatelessWidget {
-  const _SortMenu({required this.value, required this.onChanged, required this.distanceEnabled});
+/// Nearest / Newest / A–Z as a single segmented control. "Nearest" without a
+/// location opens the location sheet instead of silently doing nothing.
+class _SortPills extends StatelessWidget {
+  const _SortPills({required this.value, required this.onChanged, required this.distanceEnabled, required this.onNeedLocation});
   final String value;
   final ValueChanged<String> onChanged;
   final bool distanceEnabled;
+  final VoidCallback onNeedLocation;
 
   @override
   Widget build(BuildContext context) {
-    final labels = {'distance': 'Nearest', 'newest': 'Newest', 'name': 'A–Z'};
-    return PopupMenuButton<String>(
-      onSelected: onChanged,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
-      itemBuilder: (_) => [
-        PopupMenuItem(value: 'distance', enabled: distanceEnabled, child: Text(distanceEnabled ? 'Nearest first' : 'Nearest first (set a location)')),
-        const PopupMenuItem(value: 'newest', child: Text('Newest')),
-        const PopupMenuItem(value: 'name', child: Text('Name A–Z')),
-      ],
-      child: Pill(labels[value] ?? 'Sort', icon: LucideIcons.filter, color: Colors.white, textColor: AppColors.slate700),
+    const options = [('distance', 'Nearest', LucideIcons.navigation), ('newest', 'Newest', LucideIcons.sparkles), ('name', 'A–Z', LucideIcons.arrowDownAZ)];
+    return Container(
+      height: 36,
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(Radii.pill), border: Border.all(color: AppColors.hairline)),
+      padding: const EdgeInsets.all(3),
+      child: Row(children: [
+        for (final o in options)
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: value == o.$1,
+              label: 'Sort by ${o.$2}',
+              excludeSemantics: true,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(Radii.pill),
+                onTap: () {
+                  Haptics.select();
+                  if (o.$1 == 'distance' && !distanceEnabled) {
+                    onNeedLocation();
+                  } else {
+                    onChanged(o.$1);
+                  }
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  decoration: BoxDecoration(color: value == o.$1 ? AppColors.slate900 : Colors.transparent, borderRadius: BorderRadius.circular(Radii.pill)),
+                  alignment: Alignment.center,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(o.$3, size: 13, color: value == o.$1 ? Colors.white : (o.$1 == 'distance' && !distanceEnabled ? AppColors.slate300 : AppColors.slate500)),
+                    const SizedBox(width: 5),
+                    Text(o.$2, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: value == o.$1 ? Colors.white : (o.$1 == 'distance' && !distanceEnabled ? AppColors.slate400 : AppColors.slate700))),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+/// Compact "turn on location" card for Explore. Explains the benefit, offers the
+/// sheet (current location or pick a city), and names the state when blocked.
+class _LocationPrompt extends ConsumerWidget {
+  const _LocationPrompt({required this.status});
+  final LocationStatus status;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context).textTheme;
+    final blocked = status == LocationStatus.deniedForever || status == LocationStatus.serviceOff;
+    final asking = status == LocationStatus.asking;
+    return Container(
+      padding: const EdgeInsets.all(Space.md),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: [AppColors.blue.withValues(alpha: 0.08), AppColors.mint.withValues(alpha: 0.10)]),
+        borderRadius: BorderRadius.circular(Radii.lg),
+        border: Border.all(color: AppColors.blue.withValues(alpha: 0.18)),
+      ),
+      child: Row(children: [
+        const IconBox(LucideIcons.navigation, color: AppColors.blueDeep),
+        const SizedBox(width: Space.md),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(blocked ? 'Location is off for YanoClub' : 'See shops closest to you', style: t.titleSmall),
+          Text(
+            switch (status) {
+              LocationStatus.deniedForever => 'Turn it on in Settings, or pick a city.',
+              LocationStatus.serviceOff => 'Switch on location services, or pick a city.',
+              LocationStatus.unavailable => 'We could not find you. Try again or pick a city.',
+              _ => 'Sort by distance with your location, or pick a city.',
+            },
+            style: t.bodySmall?.copyWith(color: AppColors.slate500),
+          ),
+        ])),
+        const SizedBox(width: Space.sm),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.slate900, minimumSize: const Size(0, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
+          onPressed: asking ? null : () => showLocationSheet(context, ref),
+          child: Text(asking ? 'Finding…' : (blocked ? 'Pick a city' : 'Turn on')),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Explore with nothing to show: soft illustration, the reason, one action.
+class _NoShopsState extends StatelessWidget {
+  const _NoShopsState({required this.filtered, required this.onClear});
+  final bool filtered;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.xxl, Space.lg, Space.xxl, 120),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ExcludeSemantics(
+            child: SizedBox(
+              width: 200,
+              height: 160,
+              child: Stack(alignment: Alignment.center, children: [
+                Container(width: 140, height: 140, decoration: const BoxDecoration(color: Color(0xFFEAF5FE), shape: BoxShape.circle)),
+                Container(width: 96, height: 96, decoration: const BoxDecoration(color: Color(0xFFD6ECFC), shape: BoxShape.circle)),
+                Icon(LucideIcons.store, size: 52, color: AppColors.blue.withValues(alpha: 0.75)),
+                Positioned(right: 14, top: 10, child: Container(width: 40, height: 40, decoration: BoxDecoration(color: const Color(0xFFFFF4E0), borderRadius: BorderRadius.circular(13), border: Border.all(color: Colors.white, width: 2)), child: const Icon(LucideIcons.search, size: 18, color: Color(0xFFE5A23A)))),
+                Positioned(left: 10, bottom: 14, child: Container(width: 40, height: 40, decoration: BoxDecoration(color: const Color(0xFFE6FAF3), borderRadius: BorderRadius.circular(13), border: Border.all(color: Colors.white, width: 2)), child: const Icon(LucideIcons.mapPin, size: 18, color: Color(0xFF2BB98A)))),
+              ]),
+            ),
+          ),
+          const SizedBox(height: Space.lg),
+          Text(filtered ? 'No shops match' : 'No shops here yet', textAlign: TextAlign.center, style: t.titleLarge),
+          const SizedBox(height: Space.sm),
+          Text(
+            filtered ? 'Try a different word, or clear the category to see every shop.' : 'Shops near you are joining YanoClub. Try another area for now.',
+            textAlign: TextAlign.center,
+            style: t.bodyMedium?.copyWith(color: AppColors.slate500, height: 1.45),
+          ),
+          const SizedBox(height: Space.xl),
+          if (filtered) OutlinedButton.icon(onPressed: onClear, icon: const Icon(LucideIcons.x, size: 18), label: const Text('Clear filters')),
+        ]),
+      ),
     );
   }
 }
