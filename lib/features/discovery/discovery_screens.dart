@@ -107,13 +107,13 @@ class HomeScreen extends ConsumerWidget {
             // ── Categories ────────────────────────────────────────────────
             SliverToBoxAdapter(
               child: cats.maybeWhen(
-                data: (c) => c.shop.where((x) => x.shops > 0).isEmpty
+                data: (c) => c.shop.isEmpty
                     ? const SizedBox.shrink()
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const SectionHeader(title: 'What are you looking for?'),
-                          CategoryTiles(categories: c.shop, onSelected: (s) => context.go('/explore?category=$s')),
+                          CategoryTiles(categories: c.shop, showAll: true, onSelected: (s) => context.go('/explore?category=$s')),
                         ],
                       ),
                 orElse: () => const SizedBox.shrink(),
@@ -142,7 +142,7 @@ class HomeScreen extends ConsumerWidget {
                 error: (e, _) => Padding(padding: const EdgeInsets.symmetric(horizontal: Space.page), child: InlineError(error: e, onRetry: () => ref.invalidate(partnersProvider))),
                 data: (list) => list.isEmpty
                     ? const EmptyState(icon: LucideIcons.store, title: 'Partners coming soon', message: 'Shops near you are joining YanoClub. Check back shortly.', compact: true)
-                    : PartnersRow(shops: list),
+                    : PartnersGrid(shops: list.take(4).toList(), total: list.length, onViewAll: () => context.go('/explore')),
               ),
             ),
             // ── Offers ────────────────────────────────────────────────────

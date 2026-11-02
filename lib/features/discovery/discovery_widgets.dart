@@ -486,13 +486,16 @@ class CategoryChips extends StatelessWidget {
 
 /// Home: square tinted tiles, Swiggy-style category strip.
 class CategoryTiles extends StatelessWidget {
-  const CategoryTiles({super.key, required this.categories, required this.onSelected});
+  const CategoryTiles({super.key, required this.categories, required this.onSelected, this.showAll = false});
   final List<ShopCategory> categories;
   final ValueChanged<String> onSelected;
 
+  /// Home lists every category (horizontal scroll); elsewhere only ones with shops.
+  final bool showAll;
+
   @override
   Widget build(BuildContext context) {
-    final items = categories.where((c) => c.shops > 0).toList();
+    final items = showAll ? categories : categories.where((c) => c.shops > 0).toList();
     return SizedBox(
       height: 96,
       child: ListView.separated(
