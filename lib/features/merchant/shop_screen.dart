@@ -76,7 +76,21 @@ class MerchantShopScreen extends ConsumerWidget {
                   final isPublic = toBool(mapOf(s['business'])['is_public'] ?? s['is_public'] ?? true);
                   return SurfaceCard(
                     padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Column(children: [
+                    child: Material(type: MaterialType.transparency, child: Column(children: [
+                      ListTile(
+                        leading: const Icon(LucideIcons.userPen, size: 20, color: AppColors.blue),
+                        title: const Text('Profile settings', style: TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: const Text('Logo, cover, contact, location, hours, gallery, links', style: TextStyle(color: AppColors.slate500, fontSize: 12)),
+                        trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
+                        onTap: () => context.push('/merchant/settings/profile'),
+                      ),
+                      ListTile(
+                        leading: const Icon(LucideIcons.settings, size: 20, color: AppColors.blue),
+                        title: const Text('System settings', style: TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: const Text('Currency, point value, redeem rules, tax, notifications', style: TextStyle(color: AppColors.slate500, fontSize: 12)),
+                        trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
+                        onTap: () => context.push('/merchant/settings/system'),
+                      ),
                       SwitchListTile(
                         value: isPublic,
                         title: const Text('Listed in the customer app', style: TextStyle(fontWeight: FontWeight.w600)),
@@ -124,11 +138,11 @@ class MerchantShopScreen extends ConsumerWidget {
                       ListTile(
                         leading: const Icon(LucideIcons.externalLink, size: 20),
                         title: const Text('Full dashboard on the web', style: TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: const Text('Location, logo, campaigns, WhatsApp broadcasts', style: TextStyle(color: AppColors.slate500, fontSize: 12)),
+                        subtitle: const Text('Campaigns, WhatsApp broadcasts, reports', style: TextStyle(color: AppColors.slate500, fontSize: 12)),
                         trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
                         onTap: () => launchUrl(Uri.parse('${AppConfig.webBaseUrl}/owner/dashboard'), mode: LaunchMode.externalApplication),
                       ),
-                    ]),
+                    ])),
                   );
                 },
               ),

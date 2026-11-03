@@ -90,6 +90,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/merchant/customers/:id', pageBuilder: (c, s) => appPage(s, MerchantCustomerDetailScreen(customerId: int.tryParse(s.pathParameters['id'] ?? '') ?? 0))),
       GoRoute(path: '/merchant/rewards/new-stamp-card', pageBuilder: (c, s) => appPage(s, const CreateStampCardScreen())),
       GoRoute(path: '/merchant/products', pageBuilder: (c, s) => appPage(s, const ProductsScreen())),
+      GoRoute(path: '/merchant/settings/profile', pageBuilder: (c, s) => appPage(s, const ProfileSettingsScreen())),
+      GoRoute(path: '/merchant/settings/system', pageBuilder: (c, s) => appPage(s, const SystemSettingsScreen())),
       GoRoute(path: '/merchant/rewards/new-voucher', pageBuilder: (c, s) => appPage(s, CreateVoucherScreen(scratch: s.uri.queryParameters['type'] == 'scratch'))),
     ],
   );

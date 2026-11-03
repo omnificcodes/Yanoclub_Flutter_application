@@ -15,6 +15,7 @@ export 'products_screen.dart';
 export 'rewards_screens.dart';
 export 'sale_screen.dart';
 export 'scan_screen.dart';
+export 'settings_screens.dart';
 export 'shop_screen.dart';
 export 'transactions_screen.dart';
 

@@ -16,6 +16,7 @@ final merchantStaffProvider = FutureProvider<List<Map<String, dynamic>>>((ref) =
 final merchantStampTemplatesProvider = FutureProvider<List<Map<String, dynamic>>>((ref) => merchantRepo(ref).stampCardTemplates());
 final merchantVouchersProvider = FutureProvider<List<Map<String, dynamic>>>((ref) => merchantRepo(ref).vouchers());
 final merchantSettingsProvider = FutureProvider<Map<String, dynamic>>((ref) => merchantRepo(ref).settings());
+final merchantProfileDetailsProvider = FutureProvider<Map<String, dynamic>>((ref) => merchantRepo(ref).profileDetails());
 final merchantClaimablesProvider = FutureProvider.family<Claimables, int>((ref, customerId) => merchantRepo(ref).claimables(customerId));
 final merchantCustomerStampsProvider = FutureProvider.family<List<CustomerStampCard>, int>((ref, customerId) => merchantRepo(ref).customerStampCards(customerId));
 final merchantCustomerActivityProvider = FutureProvider.family<Map<String, dynamic>, int>((ref, customerId) => merchantRepo(ref).recentActivity(customerId));
@@ -43,6 +44,7 @@ void registerMerchantPrivateProviders() {
     merchantStampTemplatesProvider,
     merchantVouchersProvider,
     merchantSettingsProvider,
+    merchantProfileDetailsProvider,
     merchantCatalogProvider,
     merchantRewardsMenuProvider,
     merchantRewardRulesProvider,

@@ -502,6 +502,42 @@ class MerchantRepository {
 
   Future<void> setIndustry(String slug) => _api.post('/owner/business/category', data: {'category': slug});
 
+  // ── Owner: System settings (web "System settings" tab) ──────────────────
+  Future<void> setCurrency(String currency) => _api.put('/owner/business-settings/currency', data: {'currency': currency});
+  Future<List<Map<String, dynamic>>> currencies() async => listOfMaps((await _api.get('/owner/business-settings/currencies'))['data']);
+  Future<void> updateRedeemRules({required int minimumPoints, int? maxPointsPerBill, double? maxPercentOfBill}) => _api.put('/owner/business-settings/redeem-rules', data: {
+        'minimum_redeem_points': minimumPoints,
+        'maximum_redeem_points_per_bill': maxPointsPerBill,
+        'redeem_percentage_limit': maxPercentOfBill,
+      });
+  Future<void> setGoogleReviewPoints(int points) => _api.put('/owner/business-settings/google-review-points', data: {'google_review_point': points});
+  Future<void> setDailyReport(bool enabled) => _api.put('/owner/business-settings/daily-report', data: {'enabled': enabled});
+
+  /// [type] is `sms`, `email` or `whatsapp`.
+  Future<void> setNotification(String type, bool enabled) => _api.patch('/owner/business-settings/notifications', data: {'type': type, 'enabled': enabled});
+  Future<void> updateCustomerSegments(Map<String, num?> values) => _api.put('/owner/business-settings/customer-segments', data: values);
+
+  // ── Owner: Profile settings (web "Profile Settings" tab) ─────────────────
+  Future<Map<String, dynamic>> profileDetails() async => mapOf((await _api.get('/owner/business-settings/profile-details'))['data']);
+
+  /// Partial update: only the keys in [fields] are changed on the server.
+  Future<Map<String, dynamic>> updateProfileDetails(Map<String, dynamic> fields) async =>
+      mapOf((await _api.put('/owner/business-settings/profile-details', data: fields))['data']);
+
+  Future<Map<String, dynamic>> uploadProfileImages({
+    ({String filename, List<int> bytes})? logo,
+    ({String filename, List<int> bytes})? cover,
+    List<({String filename, List<int> bytes})> gallery = const [],
+  }) async {
+    final form = FormData();
+    if (logo != null) form.files.add(MapEntry('profile_image', MultipartFile.fromBytes(logo.bytes, filename: logo.filename)));
+    if (cover != null) form.files.add(MapEntry('cover_image', MultipartFile.fromBytes(cover.bytes, filename: cover.filename)));
+    for (final g in gallery) {
+      form.files.add(MapEntry('gallery[]', MultipartFile.fromBytes(g.bytes, filename: g.filename)));
+    }
+    return mapOf((await _api.post('/owner/business-settings/profile-details/images', data: form))['data']);
+  }
+
   Future<List<Map<String, dynamic>>> rewardRules() async => listOfMaps(mapOf((await _api.get('/owner/reward-rules'))['data'])['rules']);
 
   Future<Map<String, dynamic>> createRewardRule({required String name, required String rewardType, required double rewardValue, required double minPurchase, int? pointsValidity}) async =>
