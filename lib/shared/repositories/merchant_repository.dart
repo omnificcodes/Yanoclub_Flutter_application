@@ -586,8 +586,11 @@ class MerchantRepository {
       'required_price': price,
       'required_points': requiredPoints,
       'required_visits': requiredVisits,
-      'images': [for (final f in images) MultipartFile.fromBytes(f.bytes, filename: f.filename)],
     });
+    // `images[]`, not `images`: PHP only reads repeated fields as a list when the name ends in [].
+    for (final f in images) {
+      form.files.add(MapEntry('images[]', MultipartFile.fromBytes(f.bytes, filename: f.filename)));
+    }
     return mapOf((await _api.post('/owner/products-services', data: form))['data']);
   }
 
