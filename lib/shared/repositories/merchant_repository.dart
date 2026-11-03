@@ -61,12 +61,45 @@ class RewardPreview {
 }
 
 class SaleResult {
-  const SaleResult({required this.purchaseId, required this.pointsEarned, required this.duplicate, required this.message, this.amount});
+  const SaleResult({required this.purchaseId, required this.pointsEarned, required this.duplicate, required this.message, this.amount, this.stampCards = const []});
   final int purchaseId;
   final int pointsEarned;
   final bool duplicate;
   final String message;
   final double? amount;
+
+  /// Issued stamp cards the server stamped automatically for this sale (one stamp per card per sale).
+  final List<AutoStamp> stampCards;
+}
+
+/// One automatic stamp reported by POST /store-purchase (`stamp_cards[]`).
+class AutoStamp {
+  const AutoStamp({required this.stampCardId, required this.name, required this.filled, required this.total, required this.added, required this.completed, this.unlocked = const [], this.finalReward});
+  final int stampCardId;
+  final String name;
+  final int filled;
+  final int total;
+  final bool added;
+  final bool completed;
+  final List<String> unlocked;
+  final String? finalReward;
+
+  factory AutoStamp.fromJson(Map<String, dynamic> j) => AutoStamp(
+        stampCardId: toInt(j['stamp_card_id']),
+        name: toStr(j['name']) ?? 'Stamp card',
+        filled: toInt(j['filled_stamps']),
+        total: toInt(j['total_stamps']),
+        added: toBool(j['added']),
+        completed: toBool(j['completed']),
+        unlocked: listOfMaps(j['milestones_unlocked']).map((m) => toStr(m['reward_text']) ?? '').where((s) => s.isNotEmpty).toList(),
+        finalReward: toStr(j['final_reward']),
+      );
+
+  String get message {
+    final head = completed ? 'Card complete! Reward is ready.' : 'Stamp $filled of $total added automatically';
+    final parts = [head, if (unlocked.isNotEmpty) '${unlocked.join(', ')} unlocked'];
+    return added ? parts.join(' · ') : 'Stamp $filled of $total already added for this sale';
+  }
 }
 
 /// One sellable item from the business catalogue.
@@ -393,6 +426,7 @@ class MerchantRepository {
       duplicate: duplicate,
       message: toStr(r['message']) ?? 'Sale recorded.',
       amount: toDouble(d['purchased_amount']),
+      stampCards: listOfMaps(r['stamp_cards']).map(AutoStamp.fromJson).toList(),
     );
   }
 

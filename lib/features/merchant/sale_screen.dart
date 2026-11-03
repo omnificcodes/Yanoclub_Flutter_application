@@ -244,8 +244,17 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
       }
     }
 
-    if (_stampCard != null) {
-      final card = _stampCard!;
+    // Issued cards are stamped by the server as part of the sale; just report them.
+    final auto = _result?.stampCards ?? const <AutoStamp>[];
+    for (final a in auto) {
+      if (only != null && only != 'stamp') break;
+      setState(() => _extraResults.add(_ExtraResult(kind: 'stamp', label: 'Stamp on ${a.name}', ok: true, message: a.message)));
+    }
+    final picked = _stampCard;
+    // The owner's pick only needs the old manual mark when the server did not stamp it,
+    // i.e. issuing a card the customer does not have yet.
+    if (picked != null && !auto.any((a) => a.stampCardId == toInt(picked['id']))) {
+      final card = picked;
       await run('stamp', 'Stamp on ${card['name']}', () async {
         final cards = await repo.customerStampCards(customer.id);
         final current = cards.where((c) => c.stampCardId == toInt(card['id'])).firstOrNull;
@@ -369,7 +378,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
                   result: _result!,
                   extras: _extraResults,
                   extrasPending: _extrasRunning,
-                  extrasExpected: [if (_stampCard != null) 'stamp', if (_cashback != null) 'cashback', if (_voucher != null) 'voucher'],
+                  extrasExpected: [if (_stampCard != null || (_result?.stampCards.isNotEmpty ?? false)) 'stamp', if (_cashback != null) 'cashback', if (_voucher != null) 'voucher'],
                   onRetryExtra: (kind) => _runExtras(only: kind),
                   onAnother: _reset,
                 ),
@@ -1257,8 +1266,9 @@ class _DoneStage extends StatelessWidget {
                   Text('Rewards with this sale', style: t.titleSmall),
                   const SizedBox(height: 4),
                   for (final kind in extrasExpected)
+                    // Several cards can be stamped by one sale: one row per result, a spinner while none yet.
+                    for (final r in _rowsFor(extras, kind))
                     Builder(builder: (_) {
-                      final r = extras.where((e) => e.kind == kind).firstOrNull;
                       final label = switch (kind) { 'stamp' => 'Stamp', 'cashback' => 'Cashback', _ => 'Voucher' };
                       return ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -1293,4 +1303,10 @@ class _DoneStage extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(children: [Text(k, style: t.bodyMedium?.copyWith(color: AppColors.slate500)), const Spacer(), Text(v, style: t.titleSmall?.copyWith(color: highlight ? AppColors.success : null))]),
       );
+}
+
+/// Results of one reward kind, or a single null (still running) while there are none yet.
+List<_ExtraResult?> _rowsFor(List<_ExtraResult> extras, String kind) {
+  final rows = extras.where((e) => e.kind == kind).toList();
+  return rows.isEmpty ? const [null] : rows;
 }
