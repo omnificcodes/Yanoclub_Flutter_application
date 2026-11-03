@@ -61,7 +61,7 @@ class RewardPreview {
 }
 
 class SaleResult {
-  const SaleResult({required this.purchaseId, required this.pointsEarned, required this.duplicate, required this.message, this.amount, this.stampCards = const []});
+  const SaleResult({required this.purchaseId, required this.pointsEarned, required this.duplicate, required this.message, this.amount, this.stampCards = const [], this.serverStamps = false});
   final int purchaseId;
   final int pointsEarned;
   final bool duplicate;
@@ -70,6 +70,10 @@ class SaleResult {
 
   /// Issued stamp cards the server stamped automatically for this sale (one stamp per card per sale).
   final List<AutoStamp> stampCards;
+
+  /// The server handles stamps for sales (sent `stamp_cards`). False only on an older server,
+  /// where the app still marks the picked card itself.
+  final bool serverStamps;
 }
 
 /// One automatic stamp reported by POST /store-purchase (`stamp_cards[]`).
@@ -96,7 +100,7 @@ class AutoStamp {
       );
 
   String get message {
-    final head = completed ? 'Card complete! Reward is ready.' : 'Stamp $filled of $total added automatically';
+    final head = completed ? 'Card complete! Reward is ready.' : 'Stamp $filled of $total added';
     final parts = [head, if (unlocked.isNotEmpty) '${unlocked.join(', ')} unlocked'];
     return added ? parts.join(' · ') : 'Stamp $filled of $total already added for this sale';
   }
@@ -403,8 +407,14 @@ class MerchantRepository {
     double? taxAmount,
     double? taxPercent,
     String? taxBreakdown,
+    // Stamp card picked on the purchase screen. When [stampSelection] is true the server stamps
+    // only this card (none when null) instead of every issued card.
+    bool stampSelection = false,
+    int? stampCardId,
   }) async {
     final r = await _api.post('/store-purchase', data: {
+      if (stampSelection) 'stamp_selection': true,
+      if (stampSelection && stampCardId != null) 'stamp_card_id': stampCardId,
       'key': key,
       'customer_id': customerId,
       'purchased_amount': amount,
@@ -427,6 +437,7 @@ class MerchantRepository {
       message: toStr(r['message']) ?? 'Sale recorded.',
       amount: toDouble(d['purchased_amount']),
       stampCards: listOfMaps(r['stamp_cards']).map(AutoStamp.fromJson).toList(),
+      serverStamps: r.containsKey('stamp_cards'),
     );
   }
 

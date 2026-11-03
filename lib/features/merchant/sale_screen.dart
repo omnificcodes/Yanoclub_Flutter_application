@@ -15,9 +15,12 @@ import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/motion.dart';
 import '../../core/widgets/skeleton.dart';
+import '../../core/widgets/states.dart';
+import '../../shared/models/loyalty.dart';
 import '../../shared/repositories/merchant_repository.dart';
 import '../auth/session_controller.dart';
 import 'customers_screens.dart';
+import 'industry.dart';
 import 'merchant_providers.dart';
 
 /// New sale: bill (items or a typed amount) → customer → confirm → server result.
@@ -183,6 +186,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
       ref.read(recentCustomersProvider.notifier).push(c);
       setState(() {
         _customer = c;
+        _stampCard = null; // eligible cards differ per customer; never carry a pick over
         _stage = _Stage.confirm;
       });
     }
@@ -195,6 +199,9 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
     try {
       final r = await ref.read(merchantRepositoryProvider)!.recordSale(
         customerId: _customer!.id,
+        // The owner's on-screen pick is the only card stamped (none when nothing is picked).
+        stampSelection: true,
+        stampCardId: _stampCard == null ? null : toInt(_stampCard!['id']),
         amount: _total,
         idempotencyKey: _idempotencyKey!,
         staffId: _staffId,
@@ -244,16 +251,21 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
       }
     }
 
-    // Issued cards are stamped by the server as part of the sale; just report them.
-    final auto = _result?.stampCards ?? const <AutoStamp>[];
-    for (final a in auto) {
-      if (only != null && only != 'stamp') break;
-      setState(() => _extraResults.add(_ExtraResult(kind: 'stamp', label: 'Stamp on ${a.name}', ok: true, message: a.message)));
-    }
+    // The server stamps the picked card as part of the sale; report what it did.
+    final result = _result;
     final picked = _stampCard;
-    // The owner's pick only needs the old manual mark when the server did not stamp it,
-    // i.e. issuing a card the customer does not have yet.
-    if (picked != null && !auto.any((a) => a.stampCardId == toInt(picked['id']))) {
+    if (result != null && result.serverStamps) {
+      if (only == null || only == 'stamp') {
+        final done = result.stampCards;
+        for (final a in done) {
+          setState(() => _extraResults.add(_ExtraResult(kind: 'stamp', label: 'Stamp on ${a.name}', ok: true, message: a.message)));
+        }
+        if (picked != null && done.isEmpty) {
+          setState(() => _extraResults.add(_ExtraResult(kind: 'stamp', label: 'Stamp on ${picked['name']}', ok: false, message: 'No stamp added: this card is complete or no longer active.')));
+        }
+      }
+    } else if (picked != null) {
+      // Older server without stamping on sale: mark the picked card the old way.
       final card = picked;
       await run('stamp', 'Stamp on ${card['name']}', () async {
         final cards = await repo.customerStampCards(customer.id);
@@ -987,7 +999,192 @@ class _ReceiptCard extends StatelessWidget {
   }
 }
 
-// ── Extras: stamp / cashback / voucher with this sale ────────────────────────
+// ── Stamp card selection on the purchase screen ──────────────────────────────
+
+/// One stamp card the owner can pick for this bill, with the customer's progress when started.
+class StampChoice {
+  const StampChoice({required this.card, this.progress});
+  final Map<String, dynamic> card; // rewards menu entry: id, name, total_stamps, final_reward
+  final CustomerStampCard? progress;
+
+  int get id => toInt(card['id']);
+  String get name => toStr(card['name']) ?? 'Stamp card';
+  int get total => toInt(card['total_stamps']);
+  bool get started => progress != null && progress!.status == 'pending' && progress!.filledStamps > 0;
+
+  /// "3 of 8 stamps · next: Free cookie at 4" for a started card, "6 stamps → Free coffee" for a new one.
+  String get subtitle {
+    final reward = toStr(card['final_reward']);
+    if (!started) return '$total stamps${reward == null || reward.isEmpty ? '' : ' → $reward'}';
+    final filled = progress!.filledStamps;
+    final next = progress!.milestones.map((m) => (toInt(m['count']), toStr(m['reward']) ?? toStr(m['reward_text']) ?? '')).where((m) => m.$1 > filled).toList()
+      ..sort((a, b) => a.$1.compareTo(b.$1));
+    final nextText = next.isNotEmpty ? ' · next: ${next.first.$2} at ${next.first.$1}' : (reward == null || reward.isEmpty ? '' : ' → $reward');
+    return '$filled of $total stamps$nextText';
+  }
+}
+
+/// Cards the owner may stamp on this bill: active designs of the shop (rewards menu) that this
+/// customer has not completed or claimed. Started cards first, so the one in progress is easy to find.
+List<StampChoice> eligibleStampChoices(List<Map<String, dynamic>> designs, List<CustomerStampCard> progress) {
+  final byCard = {for (final p in progress) p.stampCardId: p};
+  final out = <StampChoice>[];
+  for (final d in designs) {
+    final p = byCard[toInt(d['id'])];
+    final total = toInt(d['total_stamps']);
+    if (total < 1) continue;
+    if (p != null && (p.isClaimed || p.isComplete || (p.status != 'pending' && p.status != 'not_started'))) continue;
+    out.add(StampChoice(card: d, progress: p));
+  }
+  out.sort((a, b) => (b.started ? 1 : 0).compareTo(a.started ? 1 : 0));
+  return out;
+}
+
+class StampCardPicker extends ConsumerWidget {
+  const StampCardPicker({super.key, required this.customerId, required this.selected, required this.onChanged});
+  final int customerId;
+  final Map<String, dynamic>? selected;
+  final ValueChanged<Map<String, dynamic>?> onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context).textTheme;
+    final menu = ref.watch(merchantRewardsMenuProvider);
+    final progress = ref.watch(merchantCustomerStampsProvider(customerId));
+    final industry = IndustryTheme.of(ref.watch(sessionProvider).value?.merchant?.category);
+
+    final designs = menu.value?.stampCards ?? const <Map<String, dynamic>>[];
+
+    Widget body;
+    if (menu.isLoading || progress.isLoading) {
+      body = const SkeletonCard(height: 72);
+    } else if (menu.hasError) {
+      body = InlineError(error: menu.error!, onRetry: () => ref.invalidate(merchantRewardsMenuProvider));
+    } else if (progress.hasError) {
+      body = InlineError(error: progress.error!, onRetry: () => ref.invalidate(merchantCustomerStampsProvider(customerId)));
+    } else {
+      final choices = eligibleStampChoices(designs, progress.value ?? const []);
+      body = choices.isEmpty
+          ? Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(Space.lg),
+              decoration: BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(Radii.md), border: Border.all(color: AppColors.hairline)),
+              child: Column(children: [
+                const Icon(LucideIcons.stamp, color: AppColors.slate400),
+                const SizedBox(height: 6),
+                Text('No stamp card to add', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                Text(
+                  designs.isEmpty ? 'No active stamp cards yet. Create one in Rewards.' : 'This customer has completed every active card.',
+                  textAlign: TextAlign.center,
+                  style: t.bodySmall?.copyWith(color: AppColors.slate500),
+                ),
+              ]),
+            )
+          : Column(children: [
+              for (final c in choices)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Space.sm),
+                  child: _StampChoiceTile(
+                    choice: c,
+                    industry: industry,
+                    selected: selected != null && toInt(selected!['id']) == c.id,
+                    // Tap again to clear: a stamp is never required.
+                    onTap: () => onChanged(selected != null && toInt(selected!['id']) == c.id ? null : c.card),
+                  ),
+                ),
+            ]);
+    }
+
+    return SurfaceCard(
+      shadow: false,
+      padding: const EdgeInsets.fromLTRB(Space.lg, Space.lg, Space.lg, Space.sm),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: const BoxDecoration(color: AppColors.blueDeep, shape: BoxShape.circle),
+            child: const Icon(LucideIcons.stamp, size: 16, color: Colors.white),
+          ),
+          const SizedBox(width: Space.md),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Stamp card', style: t.titleMedium),
+              const SizedBox(height: 2),
+              Text("Tap a card to add this bill's stamp. Never required.", style: t.bodySmall?.copyWith(color: AppColors.slate500)),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: Space.md),
+        body,
+      ]),
+    );
+  }
+}
+
+class _StampChoiceTile extends StatelessWidget {
+  const _StampChoiceTile({required this.choice, required this.industry, required this.selected, required this.onTap});
+  final StampChoice choice;
+  final IndustryTheme industry;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: '${choice.name}, ${choice.subtitle}',
+      child: Material(
+        color: selected ? AppColors.infoSoft : Colors.white,
+        borderRadius: BorderRadius.circular(Radii.md),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Radii.md),
+          onTap: () {
+            Haptics.select();
+            onTap();
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.all(Space.md),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(Radii.md),
+              border: Border.all(color: selected ? AppColors.blueDeep : AppColors.hairline, width: selected ? 1.6 : 1),
+            ),
+            child: Row(children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(color: industry.accentSoft, borderRadius: BorderRadius.circular(Radii.sm)),
+                child: Icon(industry.stampIcon, color: industry.accent, size: 24),
+              ),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(choice.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 2),
+                  Text(choice.subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.bodySmall?.copyWith(color: AppColors.slate500)),
+                  if (choice.started) ...[
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(Radii.pill),
+                      child: LinearProgressIndicator(value: choice.progress!.progress, minHeight: 5, backgroundColor: AppColors.slate100, color: AppColors.blueDeep),
+                    ),
+                  ],
+                ]),
+              ),
+              const SizedBox(width: Space.sm),
+              Icon(selected ? LucideIcons.circleCheck : LucideIcons.circle, color: selected ? AppColors.blueDeep : AppColors.slate300, size: 24),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Extras: cashback / voucher with this sale ───────────────────────────────
 
 class _ExtrasCard extends ConsumerWidget {
   const _ExtrasCard({required this.stampCard, required this.cashback, required this.voucher, required this.onStampCard, required this.onCashback, required this.onVoucher});
@@ -1006,7 +1203,8 @@ class _ExtrasCard extends ConsumerWidget {
       loading: () => const SkeletonCard(height: 72),
       error: (_, __) => const SizedBox.shrink(),
       data: (m) {
-        if (m.isEmpty) return const SizedBox.shrink();
+        // Stamp cards have their own section (StampCardPicker); this card holds cashback and vouchers.
+        if (m.cashbacks.isEmpty && m.vouchers.isEmpty) return const SizedBox.shrink();
         return SurfaceCard(
           shadow: false,
           padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.lg, Space.sm),
@@ -1019,17 +1217,6 @@ class _ExtrasCard extends ConsumerWidget {
               Text('optional', style: t.bodySmall?.copyWith(color: AppColors.slate400)),
             ]),
             const SizedBox(height: Space.sm),
-            if (m.stampCards.isNotEmpty)
-              _ExtraRow(
-                icon: LucideIcons.stamp,
-                color: AppColors.blueDeep,
-                title: 'Stamp',
-                value: stampCard == null ? null : '+1 on ${stampCard!['name']}',
-                onTap: () async {
-                  final pick = await _pick(context, 'Stamp card', m.stampCards, (c) => (toStr(c['name']) ?? '', '${c['total_stamps']} stamps · ${c['final_reward'] ?? ''}'), current: stampCard);
-                  if (pick != null) onStampCard(pick.value);
-                },
-              ),
             if (m.cashbacks.isNotEmpty)
               _ExtraRow(
                 icon: LucideIcons.banknote,
@@ -1167,6 +1354,8 @@ class _ConfirmStage extends ConsumerWidget {
             _ReceiptCard(summary: summary, currency: currency),
             const SizedBox(height: Space.md),
             if (preview != null) _PreviewCard(preview: preview!, currency: currency),
+            const SizedBox(height: Space.md),
+            StampCardPicker(customerId: customer.id, selected: stampCard, onChanged: onStampCard),
             const SizedBox(height: Space.md),
             _ExtrasCard(stampCard: stampCard, cashback: cashback, voucher: voucher, onStampCard: onStampCard, onCashback: onCashback, onVoucher: onVoucher),
             if (staff.isNotEmpty) ...[
