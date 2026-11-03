@@ -137,7 +137,6 @@ class MerchantShopScreen extends ConsumerWidget {
             SurfaceCard(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Column(children: [
-                ListTile(leading: const Icon(LucideIcons.compass, size: 20), title: const Text('Browse as a customer', style: TextStyle(fontWeight: FontWeight.w600)), trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400), onTap: () => context.go('/')),
                 ListTile(leading: const Icon(LucideIcons.circleHelp, size: 20), title: const Text('Help & support', style: TextStyle(fontWeight: FontWeight.w600)), trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400), onTap: () => launchUrl(Uri.parse(AppConfig.supportUrl), mode: LaunchMode.externalApplication)),
                 ListTile(
                   leading: const Icon(LucideIcons.logOut, size: 20, color: AppColors.danger),

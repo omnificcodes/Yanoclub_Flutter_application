@@ -100,6 +100,32 @@ void main() {
     await done(tester);
   });
 
+  testWidgets('business account never sees the customer home: / opens the POS', (tester) async {
+    final c = containerWith(session(merchant: true));
+    final r = await pumpAt(tester, c, '/');
+    expect(loc(r), '/merchant');
+    await done(tester);
+  });
+
+  testWidgets('business account is kept off customer tabs and wallet screens', (tester) async {
+    final c = containerWith(session(merchant: true));
+    final r = await pumpAt(tester, c, '/merchant');
+    for (final path in ['/explore', '/offers', '/rewards', '/profile', '/me/qr', '/search']) {
+      r.go(path);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(loc(r), '/merchant', reason: path);
+    }
+    await done(tester);
+  });
+
+  testWidgets('business account can still preview its shop page', (tester) async {
+    final c = containerWith(session(merchant: true));
+    final r = await pumpAt(tester, c, '/shops/1');
+    expect(loc(r), '/shops/1');
+    await done(tester);
+  });
+
   testWidgets('signed-in customer opening /auth goes home', (tester) async {
     final c = containerWith(session(merchant: false));
     final r = await pumpAt(tester, c, '/auth');

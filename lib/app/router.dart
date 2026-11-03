@@ -23,6 +23,9 @@ class _SessionListenable extends ChangeNotifier {
   }
 }
 
+/// Non-POS routes a signed-in business account may still open.
+bool _merchantMayVisit(String loc) => loc.startsWith('/auth') || loc.startsWith('/shops/');
+
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = _SessionListenable(ref);
   ref.onDispose(refresh.dispose);
@@ -43,6 +46,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (isMerchantRoute && (user == null || !user.isMerchant)) return '/';
       if (isPrivateCustomerRoute && user == null) return '/auth';
       if (loc == '/auth' && user != null) return user.isMerchant ? '/merchant' : '/';
+      // Business accounts live in the POS: the customer home, tabs and wallet
+      // screens are never shown to them (also covers a restored session at
+      // launch, which starts on '/'). Their own shop page stays reachable for
+      // "Preview my shop page".
+      if (user != null && user.isMerchant && !isMerchantRoute && !_merchantMayVisit(loc)) return '/merchant';
       return null;
     },
     routes: [
