@@ -22,6 +22,9 @@ id="$( (sha256sum main.dart.js; find assets -type f -exec sha256sum {} + | sort)
 rm -rf v && mkdir -p "v/$id"
 cp -a assets "v/$id/assets"
 
+# Same three patches in Python or, where only PHP exists (Windows/XAMPP: `python3` there is
+# often just the Microsoft Store shortcut), in PHP. Both fail loudly if Flutter's output changed.
+if python3 -c 'import sys' >/dev/null 2>&1; then
 python3 - "$id" <<'PY'
 import sys
 v = sys.argv[1]
@@ -37,4 +40,24 @@ patch('index.html', 'src="flutter_bootstrap.js"', f'src="flutter_bootstrap.js?v=
 patch('flutter_bootstrap.js', '"main.dart.js"', f'"main.dart.js?v={v}"')
 patch('flutter_bootstrap.js', '_flutter.loader.load({', f'_flutter.loader.load({{\n  config: {{ assetBase: "v/{v}/" }},', 1)
 PY
+elif command -v php >/dev/null 2>&1; then
+php -r '
+$v = $argv[1];
+function patch($path, $old, $new, $count = null) {
+    $s = file_get_contents($path);
+    $n = substr_count($s, $old);
+    if ($n === 0 || ($count !== null && $n !== $count)) {
+        fwrite(STDERR, "$path: expected " . ($count ?? "some") . " x $old, found $n; Flutter output changed, update tool/build_web.sh\n");
+        exit(1);
+    }
+    file_put_contents($path, str_replace($old, $new, $s));
+}
+patch("index.html", "src=\"flutter_bootstrap.js\"", "src=\"flutter_bootstrap.js?v=$v\"", 1);
+patch("flutter_bootstrap.js", "\"main.dart.js\"", "\"main.dart.js?v=$v\"");
+patch("flutter_bootstrap.js", "_flutter.loader.load({", "_flutter.loader.load({\n  config: { assetBase: \"v/$v/\" },", 1);
+' "$id"
+else
+  echo "Need python3 or php to stamp the build" >&2
+  exit 1
+fi
 echo "Built build/web (version $id)"
