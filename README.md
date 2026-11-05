@@ -48,6 +48,39 @@ flutter build ipa --release --dart-define=API_BASE_URL=https://yanoclub.com --da
 
 Android release builds use the debug signing config until a keystore is added (`android/app/build.gradle.kts`). Permissions are declared in `android/app/src/main/AndroidManifest.xml` and `ios/Runner/Info.plist` (camera for scanning, foreground location for distance sorting, no background location).
 
+## Push notifications (new orders)
+
+A shop's owner and staff get a notification with the new-order chime for every online order or booking, even when the
+app is closed (Firebase Cloud Messaging; the server side is in `docs/MOBILE_API.md` of the backend). While the app is
+open nothing changes: the in-app pulse still drives the banner, the badge and the chime.
+
+Push is optional at build time. Without the Firebase files below the app builds and runs exactly as before, with push
+off (the build prints a warning). The web build never uses push.
+
+| What | Where it goes |
+|---|---|
+| `google-services.json` (Firebase console > Project settings > Android app `com.yanoclub.yanoclub_flutter`) | `android/app/google-services.json` |
+| `GoogleService-Info.plist` (iOS app `com.yanoclub.yanoclubFlutter`) | `ios/Runner/GoogleService-Info.plist`, added to the Runner target in Xcode |
+| APNs authentication key (`.p8`, Apple Developer > Keys) | uploaded in the Firebase console > Project settings > Cloud Messaging; not stored in this repo |
+| Service-account JSON (Firebase console > Project settings > Service accounts) | the **backend** only (`FIREBASE_CREDENTIALS` on the server); never in this repo or in the app |
+
+iOS also needs, once, in Xcode: Signing & Capabilities > **Push Notifications**. The iOS deployment target is 15.0 (the
+Firebase SDK's minimum). To hear the custom chime on iOS instead of the default sound, add `assets/sounds/new_order.wav`
+to the Runner target (Copy Bundle Resources).
+
+How it works in the app:
+
+- `core/push/push_messaging.dart`: the only file that touches Firebase. `init()` answers false when the build has no
+  Firebase config, and everything else then stays off.
+- `core/push/push_registrar.dart`: for a signed-in merchant only, asks for notification permission, sends the token to
+  `POST /api/mobile/devices` (after sign-in, on every start, and when Firebase replaces it) and removes it on sign-out
+  (`POST /api/mobile/devices/remove`, then the token is deleted on the device). Customers and guests are never asked.
+- `features/push/push_providers.dart`: tapping a new-order notification opens `/merchant/orders`; a push that arrives
+  while the app is open triggers an immediate pulse check.
+- Android: `MainActivity.kt` creates the notification channel `new_orders` with `res/raw/new_order.wav` (a copy of
+  `assets/sounds/new_order.wav`; keep the two in step). The channel id and sound name are named by the server in every
+  push, so change them only together with the backend.
+
 ## Test
 
 ```bash
@@ -55,7 +88,7 @@ flutter analyze
 flutter test
 ```
 
-`test/` covers formatting and distance helpers, model parsing (session, shops, stamp cards, vouchers), the API client (token header, 401 handling, validation errors, rate limits, network-vs-server failures, idempotent sale retry), widgets (shop cards, stamp cards, error states) and route guards (guest / customer / merchant, session restore, sign-out invalidation).
+`test/` covers formatting and distance helpers, model parsing (session, shops, stamp cards, vouchers), the API client (token header, 401 handling, validation errors, rate limits, network-vs-server failures, idempotent sale retry), widgets (shop cards, stamp cards, error states), route guards (guest / customer / merchant, session restore, sign-out invalidation) and push registration (`push_registration_test.dart`: merchants only, token refresh, sign-out, notification taps; the push service is a fake).
 
 Backend tests for the endpoints this app added: `cd ../YanoClub && php artisan test --filter MobileApiTest`.
 
@@ -67,6 +100,7 @@ lib/
   core/
     config/       AppConfig (dart-defines)
     network/      ApiClient (Dio, auth header, error envelope), ApiException
+    push/         PushMessaging (Firebase Cloud Messaging behind an interface), PushRegistrar (device token ↔ server)
     security/     TokenStorage (secure storage)
     theme/        brand tokens (colors, gradient, Plus Jakarta Sans), ThemeData, spacing
     utils/        Fmt (money, distance, dates), coercion helpers, Debouncer
@@ -83,6 +117,7 @@ lib/
     profile/      profile tab (guest + signed in), sign-out, account deletion
     merchant/     MerchantShell, POS home, new sale flow, scanner, customers + redemption, rewards (stamp cards / vouchers / cashback / points rules), products & services, sales, shop
                   industry.dart: IndustryTheme — per-category stamp glyph, accent, wording and quick-start stamp cards (business_category from the session)
+    push/         notification taps → Orders tab, foreground pushes → pulse check
     shell/        customer bottom navigation
 ```
 

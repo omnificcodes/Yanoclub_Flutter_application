@@ -5,6 +5,7 @@ import '../core/theme/app_colors.dart';
 import '../core/theme/app_theme.dart';
 import '../core/widgets/common.dart';
 import '../features/auth/session_controller.dart';
+import '../features/push/push_providers.dart';
 import 'router.dart';
 
 class YanoClubApp extends ConsumerWidget {
@@ -14,6 +15,7 @@ class YanoClubApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
     final router = ref.watch(routerProvider);
+    ref.watch(pushTapHandlerProvider); // a tapped new-order notification opens the Orders tab
 
     return MaterialApp.router(
       title: 'YanoClub',

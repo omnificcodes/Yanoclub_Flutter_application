@@ -7,6 +7,14 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Push notifications need the Firebase config file android/app/google-services.json (from the
+// Firebase console). Without it the app still builds and runs; push is simply off.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+} else {
+    logger.warn("YanoClub: android/app/google-services.json not found; building without push notifications.")
+}
+
 // Release signing: android/key.properties (git-ignored) or YANOCLUB_* environment
 // variables. When neither is present the release build falls back to the debug
 // key so local `flutter build apk --release` keeps working; that build is NOT

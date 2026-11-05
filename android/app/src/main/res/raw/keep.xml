@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The new-order chime is named by push notifications from the server, not by code:
+     keep it when resources are shrunk for release. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/new_order,@drawable/ic_stat_notification" />

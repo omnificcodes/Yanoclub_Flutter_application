@@ -16,8 +16,8 @@ import '../auth/session_controller.dart';
 /// a banner over whatever tab is showing, and a count on the Orders tab.
 ///
 /// The app asks the server every [orderPulseIntervalProvider] (the same light
-/// "pulse" the web dashboard polls). There is no push channel yet, so a closed app
-/// hears nothing; the shop also gets an email for every new order.
+/// "pulse" the web dashboard polls). A closed or backgrounded app is told by a push
+/// notification instead (core/push), and the shop gets an email for every new order.
 
 /// Plays the new-order sound. Swapped for a silent fake in tests.
 abstract class OrderAlertPlayer {

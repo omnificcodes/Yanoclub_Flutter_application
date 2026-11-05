@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
+import '../../core/push/push_messaging.dart';
+import '../../core/push/push_registrar.dart';
 import '../../core/security/token_storage.dart';
 import '../../shared/models/session.dart';
 import '../../shared/repositories/auth_repository.dart';
@@ -17,6 +19,16 @@ final tokenStorageProvider = Provider<TokenStorage>((ref) => TokenStorage());
 
 final apiClientProvider = Provider<ApiClient>((ref) {
   return ApiClient(ref.watch(tokenStorageProvider), onUnauthorized: () => ref.read(sessionProvider.notifier).onServerRejectedToken());
+});
+
+/// The phone's push service: Firebase on Android and iOS, none elsewhere. Faked in tests.
+final pushMessagingProvider = Provider<PushMessaging>((ref) => FirebasePushMessaging.supported ? FirebasePushMessaging() : const NoPushMessaging());
+
+/// Registers this device for new-order pushes while a merchant is signed in.
+final pushRegistrarProvider = Provider<PushRegistrar>((ref) {
+  final registrar = PushRegistrar(ref.watch(apiClientProvider), ref.watch(pushMessagingProvider));
+  ref.onDispose(registrar.dispose);
+  return registrar;
 });
 
 final authRepositoryProvider = Provider((ref) => AuthRepository(ref.watch(apiClientProvider)));
@@ -42,7 +54,9 @@ class SessionController extends AsyncNotifier<AppSession?> {
     final token = await ref.read(tokenStorageProvider).read();
     if (token == null || token.isEmpty) return null;
     try {
-      return await ref.read(authRepositoryProvider).me();
+      final session = await ref.read(authRepositoryProvider).me();
+      _syncPush(session);
+      return session;
     } on ApiException catch (e) {
       if (e.isUnauthorized) {
         await ref.read(tokenStorageProvider).clear();
@@ -61,6 +75,7 @@ class SessionController extends AsyncNotifier<AppSession?> {
     final s = session ?? await ref.read(authRepositoryProvider).me();
     state = AsyncData(s);
     _invalidatePrivateData();
+    _syncPush(s);
   }
 
   Future<void> refresh() async {
@@ -78,10 +93,18 @@ class SessionController extends AsyncNotifier<AppSession?> {
   }
 
   Future<void> signOut({bool remote = true}) async {
+    // While the session is still valid: this device stops ringing for the shop's orders.
+    await ref.read(pushRegistrarProvider).unregister(remote: remote);
     if (remote) await ref.read(authRepositoryProvider).logout();
     await ref.read(tokenStorageProvider).clear();
     state = const AsyncData(null);
     _invalidatePrivateData();
+  }
+
+  /// Merchants get new-order pushes on this device. Runs on its own: asking for
+  /// notification permission must never hold up the launch or a sign-in.
+  void _syncPush(AppSession session) {
+    unawaited(ref.read(pushRegistrarProvider).sync(isMerchant: session.isMerchant));
   }
 
   /// Called by the API client on a 401 for an authenticated request.

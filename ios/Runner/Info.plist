@@ -12,6 +12,10 @@
 	<string>YanoClub uses the camera to scan customer QR codes at the counter.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>YanoClub uses your location, only while the app is open, to show the nearest shops.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>https</string>

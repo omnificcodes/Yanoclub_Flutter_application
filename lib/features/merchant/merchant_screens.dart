@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../push/push_providers.dart';
 import '../shell/customer_shell.dart';
 import 'merchant_providers.dart';
 import 'order_alerts.dart';
@@ -58,6 +59,10 @@ class _MerchantShellState extends ConsumerState<MerchantShell> with WidgetsBindi
     final shell = widget.shell;
     // Watching keeps the new-order check running on every merchant tab.
     final pending = ref.watch(orderPulseProvider.select((s) => s.pending));
+    // A new-order push while the app is open: check now instead of waiting for the next tick.
+    ref.listen(pushForegroundProvider, (_, next) {
+      if (next.value?.isNewOrder ?? false) ref.read(orderPulseProvider.notifier).check();
+    });
 
     return Scaffold(
       body: Stack(
