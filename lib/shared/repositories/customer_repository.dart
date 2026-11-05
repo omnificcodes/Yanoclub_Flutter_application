@@ -1,6 +1,7 @@
 import '../../core/network/api_client.dart';
 import '../../core/utils/format.dart';
 import '../models/loyalty.dart';
+import '../models/shop_order.dart';
 
 class CustomerQr {
   const CustomerQr({required this.token, required this.expiresAt});
@@ -112,4 +113,14 @@ class CustomerRepository {
       MembershipDetail.fromJson(mapOf((await _api.get('/customer/business_detail/$businessId'))['data']));
 
   Future<Map<String, dynamic>> profile() async => mapOf((await _api.get('/customer/profile'))['data']);
+
+  // ── Online orders and bookings ───────────────────────────────────────────
+
+  /// Orders and bookings this customer placed on shops' pages, newest first.
+  Future<List<CustomerOrder>> orders() async =>
+      listOfMaps((await _api.get('/mobile/customer/orders'))['data']).map(CustomerOrder.fromJson).toList();
+
+  /// The shop's order page, signed in as this customer so the order earns points.
+  Future<String?> orderLink(int businessId) async =>
+      toStr(mapOf((await _api.post('/mobile/customer/order-link', data: {'business_id': businessId}))['data'])['url']);
 }

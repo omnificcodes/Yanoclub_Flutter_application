@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/models/loyalty.dart';
+import '../../shared/models/shop_order.dart';
 import '../../shared/repositories/merchant_repository.dart';
 import '../auth/session_controller.dart';
 
@@ -21,6 +22,9 @@ final merchantClaimablesProvider = FutureProvider.family<Claimables, int>((ref, 
 final merchantCustomerStampsProvider = FutureProvider.family<List<CustomerStampCard>, int>((ref, customerId) => merchantRepo(ref).customerStampCards(customerId));
 final merchantCustomerActivityProvider = FutureProvider.family<Map<String, dynamic>, int>((ref, customerId) => merchantRepo(ref).recentActivity(customerId));
 final merchantCustomerSummaryProvider = FutureProvider.family<CustomerSummary, int>((ref, customerId) => merchantRepo(ref).customerSummary(customerId));
+
+/// How the shop takes online orders (the Orders tab's settings screen).
+final merchantOrderSettingsProvider = FutureProvider.autoDispose<OrderSettings>((ref) => merchantRepo(ref).orderSettings());
 
 /// Last customers served this session, for quick re-selection at the counter.
 class RecentCustomers extends Notifier<List<PosCustomer>> {

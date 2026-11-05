@@ -15,6 +15,7 @@ import '../../core/widgets/states.dart';
 import '../../shared/models/shop.dart';
 import '../auth/auth_flow.dart';
 import '../auth/session_controller.dart';
+import '../customer/customer_providers.dart';
 import '../merchant/industry.dart';
 import '../stamp_cards/stamp_card_widgets.dart';
 import 'discovery_providers.dart';
@@ -55,6 +56,7 @@ class _ShopDetailBody extends ConsumerStatefulWidget {
 class _ShopDetailBodyState extends ConsumerState<_ShopDetailBody> {
   final _scroll = ScrollController();
   bool _collapsed = false;
+  bool _ordering = false;
 
   @override
   void initState() {
@@ -83,6 +85,8 @@ class _ShopDetailBodyState extends ConsumerState<_ShopDetailBody> {
     final hasAbout = (d.bio != null && d.bio!.isNotEmpty) || d.amenities.isNotEmpty || (s.address != null && s.address!.isNotEmpty) || d.establishedYear != null;
     final socials = _socialLinks(d);
     final hasMore = d.cashbacks.isNotEmpty || d.coupons.isNotEmpty || d.giftCards.isNotEmpty || (d.referral != null && toInt(d.referral!['registration_points']) > 0);
+    // With online ordering on, priced items are listed in the order section; this row keeps the rewards.
+    final rewards = d.canOrder ? d.catalog.where((c) => c.redeemable || !c.orderable).toList() : d.catalog;
     var i = 0;
 
     return CustomScrollView(
@@ -176,6 +180,15 @@ class _ShopDetailBodyState extends ConsumerState<_ShopDetailBody> {
                         ),
                 ),
 
+                // Order or book online
+                if (d.canOrder) ...[
+                  _Header(d.shopTabLabel ?? 'Shop', trailing: d.orderableItems.isEmpty ? null : '${d.orderableItems.length}'),
+                  FadeSlideIn(
+                    index: i++,
+                    child: _OrderCard(detail: d, accent: theme.accent, opening: _ordering, onOrder: () => _order(d)),
+                  ),
+                ],
+
                 // Gallery
                 if (d.gallery.isNotEmpty) ...[
                   _Header('Photos', trailing: '${d.gallery.length}'),
@@ -224,11 +237,11 @@ class _ShopDetailBodyState extends ConsumerState<_ShopDetailBody> {
                 ],
 
                 // Catalogue
-                if (d.catalog.isNotEmpty) ...[
-                  _Header('Redeem your points for', trailing: '${d.catalog.length}'),
+                if (rewards.isNotEmpty) ...[
+                  _Header('Redeem your points for', trailing: '${rewards.length}'),
                   FadeSlideIn(
                     index: i++,
-                    child: _CatalogRow(items: d.catalog, accent: theme.accent),
+                    child: _CatalogRow(items: rewards, accent: theme.accent),
                   ),
                 ],
 
@@ -331,6 +344,27 @@ class _ShopDetailBodyState extends ConsumerState<_ShopDetailBody> {
   ];
 
   Future<void> _share(ShopDetail d) => SharePlus.instance.share(ShareParams(text: '${d.shop.name} on YanoClub — earn rewards here: ${AppConfig.webBaseUrl}/shops/${d.shop.id}'));
+
+  /// Opens the shop's order page. A signed-in customer gets a link that signs them in
+  /// there too, so the order is theirs and earns points; everyone else gets the public page.
+  Future<void> _order(ShopDetail d) async {
+    final fallback = d.orderUrl;
+    if (_ordering || fallback == null) return;
+    setState(() => _ordering = true);
+    var url = fallback;
+    try {
+      final session = ref.read(sessionProvider).value;
+      if (session != null && session.isCustomer) {
+        url = await ref.read(customerRepositoryProvider).orderLink(d.shop.id) ?? fallback;
+      }
+    } catch (_) {
+      // Offline or an older server: the public page still takes the order.
+    }
+    if (!mounted) return;
+    setState(() => _ordering = false);
+    await _launch(context, url);
+    ref.invalidate(customerOrdersProvider); // so "Orders & bookings" is fresh when they come back
+  }
 
   Future<void> _openDirections(BuildContext context, ShopDetail d) async {
     final s = d.shop;
@@ -1060,6 +1094,74 @@ class _CatalogRow extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+// ── Order online ─────────────────────────────────────────────────────────────
+
+/// What can be ordered or booked online, and the button that opens the shop's order page.
+class _OrderCard extends StatelessWidget {
+  const _OrderCard({required this.detail, required this.accent, required this.opening, required this.onOrder});
+  final ShopDetail detail;
+  final Color accent;
+  final bool opening;
+  final VoidCallback onOrder;
+
+  static const _shown = 4;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final items = detail.orderableItems;
+    final more = items.length - _shown;
+
+    return SurfaceCard(
+      padding: const EdgeInsets.all(Space.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final c in items.take(_shown))
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.md),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: opening ? null : onOrder,
+                child: Row(
+                  children: [
+                    c.image != null
+                        ? NetImage(url: c.image, width: 46, height: 46, radius: 12)
+                        : IconBox(c.type == 'service' ? LucideIcons.calendarCheck : LucideIcons.shoppingBag, size: 46, color: accent),
+                    const SizedBox(width: Space.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(c.name, style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          if (c.price > 0) Text(Fmt.money(c.price, currency: detail.shop.currency), style: t.bodySmall?.copyWith(color: AppColors.slate600, fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: Space.sm),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      decoration: BoxDecoration(color: accent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(Radii.pill)),
+                      child: Text(c.orderButton!, style: TextStyle(color: accent, fontWeight: FontWeight.w800, fontSize: 12)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (more > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.md),
+              child: Text('and ${Fmt.plural(more, 'more item')} on the order page', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
+            ),
+          GradientButton(label: detail.orderButton ?? 'Order online', icon: LucideIcons.shoppingBag, loading: opening, onPressed: onOrder),
+          const SizedBox(height: Space.sm),
+          Text('Opens ${detail.shop.name}\'s order page. Track it later in Profile > Orders & bookings.', textAlign: TextAlign.center, style: t.bodySmall?.copyWith(color: AppColors.slate500, fontSize: 11.5)),
+        ],
       ),
     );
   }

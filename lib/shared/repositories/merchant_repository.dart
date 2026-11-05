@@ -4,6 +4,7 @@ import '../../core/network/api_client.dart';
 import '../../core/utils/format.dart';
 import '../models/loyalty.dart';
 import '../models/shop.dart';
+import '../models/shop_order.dart';
 
 /// A customer as the counter sees them (per-business balance).
 class PosCustomer {
@@ -699,6 +700,30 @@ class MerchantRepository {
 
   Future<String> assignCashback({required int customerId, required int cashbackId}) async =>
       toStr((await _api.post('/assign-cashback', data: {'key': key, 'customer_id': customerId, 'cashback_id': cashbackId}))['message']) ?? 'Cashback assigned.';
+
+  // ── Online orders and bookings ───────────────────────────────────────────
+
+  /// One tab of the Orders list, or a search across all of them when [q] is set.
+  Future<OrdersPage> orders({OrderTab tab = OrderTab.fresh, int page = 1, String? q}) async => OrdersPage.fromJson(
+        await _api.get('/mobile/merchant/orders', query: {'key': key, 'tab': tab.key, 'page': page, if (q != null && q.trim().isNotEmpty) 'q': q.trim()}),
+      );
+
+  /// Cheap "anything new?" check, polled while the app is open.
+  Future<OrderPulse> orderPulse() async => OrderPulse.fromJson(mapOf((await _api.get('/mobile/merchant/orders/pulse', query: {'key': key}))['data']));
+
+  Future<ShopOrder> order(int id) async => ShopOrder.fromJson(mapOf((await _api.get('/mobile/merchant/orders/$id', query: {'key': key}))['data']));
+
+  /// [action]: confirm | ready | complete | cancel | refunded. Returns the updated order and the server's message.
+  Future<({ShopOrder order, String message})> orderAction(int id, String action, {String? reason}) async {
+    final r = await _api.post('/mobile/merchant/orders/$id/status', data: {'key': key, 'action': action, if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim()});
+    return (order: ShopOrder.fromJson(mapOf(r['data'])), message: toStr(r['message']) ?? 'Done.');
+  }
+
+  Future<OrderSettings> orderSettings() async => OrderSettings.fromJson(mapOf((await _api.get('/mobile/merchant/orders/settings', query: {'key': key}))['data']));
+
+  /// Partial update: only the fields in [changes] are touched. Owner only.
+  Future<OrderSettings> saveOrderSettings(Map<String, dynamic> changes) async =>
+      OrderSettings.fromJson(mapOf((await _api.post('/mobile/merchant/orders/settings', data: {'key': key, ...changes}))['data']));
 }
 
 class ProductCategoryMenu {

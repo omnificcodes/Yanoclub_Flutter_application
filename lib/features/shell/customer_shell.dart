@@ -31,9 +31,12 @@ class CustomerShell extends StatelessWidget {
 }
 
 class NavItem {
-  const NavItem(this.icon, this.label);
+  const NavItem(this.icon, this.label, {this.badge = 0});
   final IconData icon;
   final String label;
+
+  /// A count shown on the icon (new orders); nothing when zero.
+  final int badge;
 }
 
 /// Docked bottom bar: solid surface, rounded top corners, one small standard
@@ -75,7 +78,7 @@ class FloatingNavBar extends StatelessWidget {
                     child: Semantics(
                       button: true,
                       selected: i == index,
-                      label: items[i].label,
+                      label: items[i].badge > 0 ? '${items[i].label}, ${items[i].badge} new' : items[i].label,
                       excludeSemantics: true,
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
@@ -86,7 +89,8 @@ class FloatingNavBar extends StatelessWidget {
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 200),
                           curve: Curves.easeOutCubic,
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                          // Six tabs (merchant bar) sit a little closer together.
+                          margin: EdgeInsets.symmetric(horizontal: items.length > 5 ? 1.5 : 4),
                           decoration: BoxDecoration(
                             color: i == index ? activeBg : Colors.transparent,
                             borderRadius: BorderRadius.circular(16),
@@ -95,9 +99,33 @@ class FloatingNavBar extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(items[i].icon, size: 22, color: i == index ? active : inactive),
+                              Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Icon(items[i].icon, size: 22, color: i == index ? active : inactive),
+                                  if (items[i].badge > 0)
+                                    Positioned(
+                                      right: -9,
+                                      top: -5,
+                                      child: Container(
+                                        constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+                                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(color: AppColors.voucherRed, borderRadius: BorderRadius.circular(999), border: Border.all(color: bg, width: 1.5)),
+                                        child: Text(items[i].badge > 99 ? '99+' : '${items[i].badge}', style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800, height: 1.1)),
+                                      ),
+                                    ),
+                                ],
+                              ),
                               const SizedBox(height: 4),
-                              Text(items[i].label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: i == index ? FontWeight.w800 : FontWeight.w600, letterSpacing: 0.1, color: i == index ? active : inactive)),
+                              // Shrinks to fit a narrow tab instead of cutting the word short.
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 2),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(items[i].label, maxLines: 1, style: TextStyle(fontSize: 11, fontWeight: i == index ? FontWeight.w800 : FontWeight.w600, letterSpacing: 0.1, color: i == index ? active : inactive)),
+                                ),
+                              ),
                             ],
                           ),
                         ),

@@ -64,6 +64,7 @@ class ProfileScreen extends ConsumerWidget {
             _Group(children: [
               _Row(icon: LucideIcons.qrCode, title: 'My QR code', onTap: () => context.push('/me/qr')),
               _Row(icon: LucideIcons.history, title: 'Activity & history', onTap: () => context.push('/me/activity')),
+              _Row(icon: LucideIcons.shoppingBag, title: 'Orders & bookings', onTap: () => context.push('/me/orders')),
               _Row(icon: LucideIcons.ticket, title: 'Vouchers & scratch cards', onTap: () => context.push('/me/vouchers')),
               _Row(icon: LucideIcons.stamp, title: 'Stamp cards', onTap: () => context.push('/me/stamps')),
             ]),

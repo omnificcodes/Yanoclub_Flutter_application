@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/models/loyalty.dart';
+import '../../shared/models/shop_order.dart';
 import '../../shared/repositories/customer_repository.dart';
 import '../auth/session_controller.dart';
 
@@ -13,6 +14,7 @@ final customerStampCardsProvider = FutureProvider<List<CustomerStampCard>>((ref)
 final customerVouchersProvider = FutureProvider<List<VoucherAssignment>>((ref) => ref.watch(customerRepositoryProvider).vouchers());
 final membershipProvider = FutureProvider.family<MembershipDetail, int>((ref, businessId) => ref.watch(customerRepositoryProvider).membership(businessId));
 final customerProfileProvider = FutureProvider<Map<String, dynamic>>((ref) => ref.watch(customerRepositoryProvider).profile());
+final customerOrdersProvider = FutureProvider<List<CustomerOrder>>((ref) => ref.watch(customerRepositoryProvider).orders());
 
 bool _registered = false;
 void registerCustomerPrivateProviders() {
@@ -26,6 +28,7 @@ void registerCustomerPrivateProviders() {
     customerVouchersProvider,
     membershipProvider,
     customerProfileProvider,
+    customerOrdersProvider,
   ]);
 }
 

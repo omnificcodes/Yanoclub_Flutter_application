@@ -173,7 +173,7 @@ class Milestone {
 }
 
 class CatalogReward {
-  const CatalogReward({required this.id, required this.name, this.type, this.description, required this.requiredPoints, required this.requiredVisits, this.image});
+  const CatalogReward({required this.id, required this.name, this.type, this.description, required this.requiredPoints, required this.requiredVisits, this.image, this.price = 0, this.orderButton});
   final int id;
   final String name;
   final String? type;
@@ -181,7 +181,17 @@ class CatalogReward {
   final int requiredPoints;
   final int requiredVisits;
   final String? image;
+
+  /// Selling price (Nov 2026). 0 for reward-only items and older servers.
+  final double price;
+
+  /// "Book now", "Add to basket"… when the item can be ordered online; null otherwise.
+  final String? orderButton;
   bool get visitBased => requiredVisits > 0;
+  bool get orderable => orderButton != null && orderButton!.isNotEmpty;
+
+  /// Something customers redeem with points or visits (not just a priced item).
+  bool get redeemable => requiredPoints > 0 || requiredVisits > 0;
 
   factory CatalogReward.fromJson(Map<String, dynamic> j) => CatalogReward(
     id: toInt(j['id']),
@@ -191,6 +201,8 @@ class CatalogReward {
     requiredPoints: toInt(j['required_points']),
     requiredVisits: toInt(j['required_visits']),
     image: toStr(j['image']),
+    price: toDouble(j['price']) ?? 0,
+    orderButton: toStr(j['order_button']),
   );
 }
 
@@ -222,6 +234,10 @@ class ShopDetail {
     this.gallery = const [],
     this.openingHours,
     this.openNow,
+    this.shopTabLabel,
+    this.orderingEnabled = false,
+    this.orderButton,
+    this.orderUrl,
   });
 
   final Shop shop;
@@ -252,6 +268,20 @@ class ShopDetail {
   final List<String> gallery;
   final List<OpeningDay>? openingHours;
   final bool? openNow;
+
+  // Online orders (Nov 2026). Off on older servers and for shops that have not enabled it.
+  /// What the shop calls its products/services ("Menu", "Rooms", "Classes"…).
+  final String? shopTabLabel;
+  final bool orderingEnabled;
+
+  /// "Order online", "Book online"…
+  final String? orderButton;
+
+  /// The shop's public order page.
+  final String? orderUrl;
+
+  bool get canOrder => orderingEnabled && orderUrl != null && orderUrl!.isNotEmpty;
+  List<CatalogReward> get orderableItems => catalog.where((c) => c.orderable).toList();
 
   /// Today's row, matching the server's India-time day.
   OpeningDay? get hoursToday {
@@ -291,6 +321,10 @@ class ShopDetail {
     gallery: j['gallery'] is List ? (j['gallery'] as List).map((e) => e.toString()).where((e) => e.isNotEmpty).toList() : const [],
     openingHours: j['opening_hours'] is List ? listOfMaps(j['opening_hours']).map(OpeningDay.fromJson).toList() : null,
     openNow: j['open_now'] is bool ? j['open_now'] as bool : null,
+    shopTabLabel: toStr(j['shop_tab_label']),
+    orderingEnabled: toBool(mapOf(j['ordering'])['enabled']),
+    orderButton: toStr(mapOf(j['ordering'])['button']),
+    orderUrl: toStr(mapOf(j['ordering'])['url']),
   );
 }
 
