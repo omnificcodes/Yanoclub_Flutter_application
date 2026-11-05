@@ -22,6 +22,7 @@ import '../auth/session_controller.dart';
 import 'customers_screens.dart';
 import 'industry.dart';
 import 'merchant_providers.dart';
+import 'sale_fields_form.dart';
 
 /// New sale: bill (items or a typed amount) → customer → confirm → server result.
 ///
@@ -78,6 +79,11 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
   Map<String, dynamic>? _voucher;
   final List<_ExtraResult> _extraResults = [];
   bool _extrasRunning = false;
+
+  // Industry sale fields (vehicle number for car wash…), keyed by SaleField.key.
+  final Map<String, String> _saleFieldValues = {};
+  bool _showSaleFieldErrors = false;
+  List<SaleField> get _saleFields => _catalog?.saleFields ?? const [];
 
   // ── Bill maths ───────────────────────────────────────────────────────────
   Catalog? get _catalog => ref.read(merchantCatalogProvider).value;
@@ -194,11 +200,18 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
 
   Future<void> _submit() async {
     if (_submitting || _customer == null || !_billOk) return;
+    final missing = SaleFieldsForm.missing(_saleFields, _saleFieldValues);
+    if (missing.isNotEmpty) {
+      setState(() => _showSaleFieldErrors = true);
+      showToast(context, 'Enter ${missing.first.label.toLowerCase()} to continue.', error: true);
+      return;
+    }
     _idempotencyKey ??= const Uuid().v4();
     setState(() { _submitting = true; _error = null; });
     try {
       final r = await ref.read(merchantRepositoryProvider)!.recordSale(
         customerId: _customer!.id,
+        extraFields: Map.of(_saleFieldValues),
         // The owner's on-screen pick is the only card stamped (none when nothing is picked).
         stampSelection: true,
         stampCardId: _stampCard == null ? null : toInt(_stampCard!['id']),
@@ -302,6 +315,8 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
         _cashback = null;
         _voucher = null;
         _extraResults.clear();
+        _saleFieldValues.clear();
+        _showSaleFieldErrors = false;
       });
 
   @override
@@ -382,6 +397,9 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
                   onStampCard: (v) => setState(() => _stampCard = v),
                   onCashback: (v) => setState(() => _cashback = v),
                   onVoucher: (v) => setState(() => _voucher = v),
+                  saleFieldValues: _saleFieldValues,
+                  showSaleFieldErrors: _showSaleFieldErrors,
+                  onSaleField: (k, v) => setState(() => _saleFieldValues[k] = v),
                 ),
               _Stage.done => _DoneStage(
                   currency: currency,
@@ -1321,7 +1339,13 @@ class _ConfirmStage extends ConsumerWidget {
     required this.onStampCard,
     required this.onCashback,
     required this.onVoucher,
+    required this.saleFieldValues,
+    required this.showSaleFieldErrors,
+    required this.onSaleField,
   });
+  final Map<String, String> saleFieldValues;
+  final bool showSaleFieldErrors;
+  final void Function(String key, String value) onSaleField;
   final String currency;
   final _BillSummary summary;
   final PosCustomer customer;
@@ -1343,6 +1367,7 @@ class _ConfirmStage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Theme.of(context).textTheme;
     final staff = ref.watch(merchantStaffProvider).value ?? const [];
+    final saleFields = ref.watch(merchantCatalogProvider).value?.saleFields ?? const <SaleField>[];
     final extrasCount = [stampCard, cashback, voucher].where((e) => e != null).length;
     return Column(children: [
       Expanded(
@@ -1350,6 +1375,10 @@ class _ConfirmStage extends ConsumerWidget {
           padding: const EdgeInsets.all(Space.page),
           children: [
             _CustomerStrip(customer: customer, onChange: onChangeCustomer),
+            if (saleFields.isNotEmpty) ...[
+              const SizedBox(height: Space.md),
+              SaleFieldsForm(fields: saleFields, values: saleFieldValues, onChanged: onSaleField, showErrors: showSaleFieldErrors),
+            ],
             const SizedBox(height: Space.lg),
             _ReceiptCard(summary: summary, currency: currency),
             const SizedBox(height: Space.md),

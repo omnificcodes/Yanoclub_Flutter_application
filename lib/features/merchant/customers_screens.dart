@@ -521,7 +521,7 @@ class _MerchantCustomerDetailScreenState extends ConsumerState<MerchantCustomerD
                 final purchases = listOfMaps(a['purchases']);
                 final claims = listOfMaps(a['claims']);
                 final rows = [
-                  ...purchases.map((p) => ActivityItem(id: 'p${p['id']}', type: 'purchase', title: 'Purchase', amount: toDouble(p['purchased_amount']), createdAt: Fmt.parseDate(p['created_at']))),
+                  ...purchases.map((p) => ActivityItem(id: 'p${p['id']}', type: 'purchase', title: ['Purchase', ...(p['extra_fields'] is Map ? mapOf(p['extra_fields']).values.map((v) => v.toString()).where((v) => v.isNotEmpty) : const <String>[])].join(' · '), amount: toDouble(p['purchased_amount']), createdAt: Fmt.parseDate(p['created_at']))),
                   ...claims.map((c) => ActivityItem(id: 'c${c['id']}', type: 'redeemed', title: toStr(c['comment']) ?? 'Redeemed', points: toInt(c['points']), createdAt: Fmt.parseDate(c['created_at']))),
                 ]..sort((x, y) => (y.createdAt ?? DateTime(0)).compareTo(x.createdAt ?? DateTime(0)));
                 if (rows.isEmpty) return const SizedBox.shrink();

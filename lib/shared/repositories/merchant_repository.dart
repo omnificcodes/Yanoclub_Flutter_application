@@ -143,12 +143,49 @@ class TaxLine {
   factory TaxLine.fromJson(Map<String, dynamic> j) => TaxLine(name: toStr(j['name']) ?? 'Tax', percent: toDouble(j['percent']) ?? 0);
 }
 
+/// An industry-specific detail captured with a sale (vehicle number for car
+/// wash, …). Defined on the server in config/sale_fields.php and sent with the
+/// catalogue, so new fields appear in the app without an app update.
+class SaleField {
+  const SaleField({required this.key, required this.label, this.type = 'text', this.required = false, this.max, this.placeholder, this.uppercase = false, this.options = const []});
+  final String key;
+  final String label;
+  final String type; // text | number | select
+  final bool required;
+  final int? max;
+  final String? placeholder;
+  final bool uppercase;
+  final List<({String value, String label})> options;
+
+  factory SaleField.fromJson(Map<String, dynamic> j) => SaleField(
+        key: toStr(j['key']) ?? '',
+        label: toStr(j['label']) ?? '',
+        type: toStr(j['type']) ?? 'text',
+        required: toBool(j['required']),
+        max: j['max'] == null ? null : toInt(j['max']),
+        placeholder: toStr(j['placeholder']),
+        uppercase: toBool(j['uppercase']),
+        options: listOfMaps(j['options']).map((o) => (value: toStr(o['value']) ?? '', label: toStr(o['label']) ?? '')).toList(),
+      );
+}
+
+/// A stored sale field value with its label, for lists and receipts.
+typedef SaleFieldValue = ({String key, String label, String value});
+
+List<SaleFieldValue> parseSaleFieldValues(dynamic v) => listOfMaps(v)
+    .map((m) => (key: toStr(m['key']) ?? '', label: toStr(m['label']) ?? '', value: toStr(m['value']) ?? ''))
+    .where((f) => f.value.isNotEmpty)
+    .toList();
+
 class Catalog {
-  const Catalog({required this.currency, this.taxPercent, required this.taxEnabled, required this.categories, this.taxLines = const []});
+  const Catalog({required this.currency, this.taxPercent, required this.taxEnabled, required this.categories, this.taxLines = const [], this.saleFields = const []});
   final String currency;
   final double? taxPercent;
   final bool taxEnabled;
   final List<CatalogCategory> categories;
+
+  /// Extra details to capture on a sale for this shop's industry (may be empty).
+  final List<SaleField> saleFields;
 
   /// Named split of [taxPercent] (CGST/SGST…); empty means a single "Tax" line.
   final List<TaxLine> taxLines;
@@ -165,6 +202,7 @@ class Catalog {
         taxPercent: toDouble(d['tax_percent']),
         taxEnabled: toBool(d['tax_enabled']),
         taxLines: listOfMaps(d['tax_lines']).map(TaxLine.fromJson).toList(),
+        saleFields: listOfMaps(d['sale_fields']).map(SaleField.fromJson).where((f) => f.key.isNotEmpty).toList(),
         categories: listOfMaps(d['categories'])
             .map((c) => CatalogCategory(id: c['id'] == null ? null : toInt(c['id']), name: toStr(c['name']) ?? 'Items', items: listOfMaps(c['items']).map(CatalogItem.fromJson).toList()))
             .toList(),
@@ -219,8 +257,11 @@ class OrderDetails {
 }
 
 class MerchantTransaction {
-  const MerchantTransaction({required this.id, required this.amount, this.pointsEarned, required this.processed, this.invoiceNo, this.source, this.staffName, this.customerId, this.customerName, this.customerPhone, this.createdAt, this.order});
+  const MerchantTransaction({required this.id, required this.amount, this.pointsEarned, required this.processed, this.invoiceNo, this.source, this.staffName, this.customerId, this.customerName, this.customerPhone, this.createdAt, this.order, this.saleFields = const []});
   final OrderDetails? order;
+
+  /// Industry details captured with the sale (e.g. vehicle number).
+  final List<SaleFieldValue> saleFields;
   final int id;
   final double amount;
   final int? pointsEarned;
@@ -248,6 +289,7 @@ class MerchantTransaction {
       customerPhone: c == null ? null : toStr(c['phone']),
       createdAt: Fmt.parseDate(j['created_at']),
       order: j['order'] is Map ? OrderDetails.fromJson(mapOf(j['order'])) : null,
+      saleFields: parseSaleFieldValues(j['sale_fields']),
     );
   }
 }
@@ -411,8 +453,12 @@ class MerchantRepository {
     // only this card (none when null) instead of every issued card.
     bool stampSelection = false,
     int? stampCardId,
+    // Industry sale fields keyed by SaleField.key (e.g. {'vehicle_number': 'KL 07 AB 1234'}).
+    Map<String, String> extraFields = const {},
   }) async {
+    final extras = {for (final e in extraFields.entries) if (e.value.trim().isNotEmpty) e.key: e.value.trim()};
     final r = await _api.post('/store-purchase', data: {
+      if (extras.isNotEmpty) 'extra_fields': extras,
       if (stampSelection) 'stamp_selection': true,
       if (stampSelection && stampCardId != null) 'stamp_card_id': stampCardId,
       'key': key,

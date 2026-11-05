@@ -13,6 +13,8 @@ import '../../core/widgets/states.dart';
 import '../../shared/repositories/merchant_repository.dart';
 import '../auth/session_controller.dart';
 import '../discovery/discovery_widgets.dart';
+import 'merchant_providers.dart';
+import 'sale_fields_form.dart';
 
 class TransactionTile extends StatelessWidget {
   const TransactionTile({super.key, required this.tx, required this.currency});
@@ -31,6 +33,8 @@ class TransactionTile extends StatelessWidget {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(tx.customerName ?? 'Customer', style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
           Text([if (tx.customerPhone != null) tx.customerPhone!, Fmt.dateTime(tx.createdAt), if (tx.staffName != null) tx.staffName!].join(' · '), style: t.bodySmall?.copyWith(color: AppColors.slate500), maxLines: 1, overflow: TextOverflow.ellipsis),
+          if (tx.saleFields.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 4), child: SaleFieldChips(values: tx.saleFields, dense: true)),
           if (tx.order != null && tx.order!.items.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 3),
@@ -62,6 +66,10 @@ class MerchantTransactionsScreen extends ConsumerStatefulWidget {
 
 class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransactionsScreen> {
   final _search = TextEditingController();
+
+  /// "Customer name, phone, amount or vehicle number" when the industry has sale fields.
+  static String _searchHint(List<SaleField> fields) =>
+      fields.isEmpty ? 'Customer name, phone or amount' : 'Name, phone, amount or ${fields.map((f) => f.label.toLowerCase()).join(', ')}';
   final _debounce = Debouncer();
   final _scroll = ScrollController();
   TransactionsPage? _page;
@@ -136,7 +144,7 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.sm),
-          child: SearchField(controller: _search, hint: 'Customer name, phone or amount', onChanged: (_) { setState(() {}); _debounce(_load); }, onClear: () { _search.clear(); _load(); }),
+          child: SearchField(controller: _search, hint: _searchHint(ref.watch(merchantCatalogProvider).value?.saleFields ?? const []), onChanged: (_) { setState(() {}); _debounce(_load); }, onClear: () { _search.clear(); _load(); }),
         ),
         if (_page != null && _search.text.isEmpty) _summary(_page!, currency),
         Expanded(
