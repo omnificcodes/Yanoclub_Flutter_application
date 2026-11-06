@@ -40,6 +40,6 @@ _flutter.buildConfig = {"engineRevision":"72f2b18bb094f92f62a3113a8075240ebb59af
 _flutter.loader.load({
   config: { assetBase: "v/8e142c0e590a/" },
   serviceWorkerSettings: {
-    serviceWorkerVersion: "194645832"
+    serviceWorkerVersion: "1473068328"
   }
 });

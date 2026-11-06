@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -18,21 +18,288 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="YanoClub rewards and merchant POS">
+  <!-- Flutter replaces this with its own once it starts; it is here so the launch screen is phone-sized. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Rewards from the local shops you love, and the POS for shops that run YanoClub.">
+  <meta name="theme-color" content="#0a9ef3">
 
-  <!-- iOS meta tags & icons -->
+  <!-- Home screen (Android reads manifest.json; iOS reads these). -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="yanoclub_flutter">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="YanoClub">
+  <meta name="application-name" content="YanoClub">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/Icon-192.png?v=2">
 
   <title>YanoClub</title>
-  <link rel="manifest" href="manifest.json">
+  <link rel="manifest" href="manifest.json?v=2">
+
+  <style>
+    /* Launch screen: shown while the app downloads, removed on Flutter's first frame.
+       Matches the app's own splash (logo + spinner on white) so the hand-over is seamless. */
+    html, body { margin: 0; background: #ffffff; }
+    #yc-splash {
+      position: fixed; inset: 0; z-index: 2147483000; background: #ffffff;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+      transition: opacity .25s ease;
+    }
+    #yc-splash.yc-gone { opacity: 0; pointer-events: none; }
+    #yc-splash img { width: 72px; height: 72px; }
+    #yc-splash .yc-spin {
+      width: 22px; height: 22px; border-radius: 50%; box-sizing: border-box;
+      border: 2.2px solid rgba(10, 158, 243, .18); border-top-color: #0a9ef3;
+      animation: yc-spin .8s linear infinite;
+    }
+    @keyframes yc-spin { to { transform: rotate(360deg); } }
+
+    /* "Add to Home Screen" card. Plain DOM above the Flutter canvas. */
+    #yc-install {
+      position: fixed; z-index: 2147483001; left: 12px; right: 12px;
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      max-width: 420px; margin: 0 auto;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: #0f172a; -webkit-font-smoothing: antialiased;
+      transform: translateY(calc(100% + 40px)); opacity: 0;
+      transition: transform .42s cubic-bezier(.2, .9, .25, 1), opacity .25s ease;
+    }
+    #yc-install.yc-in { transform: none; opacity: 1; }
+    #yc-install .yc-card {
+      position: relative; background: #ffffff; border-radius: 22px; padding: 18px 16px 16px;
+      border: 1px solid #e9edf3;
+      box-shadow: 0 18px 50px rgba(15, 23, 42, .22), 0 2px 8px rgba(15, 23, 42, .08);
+      overflow: hidden;
+    }
+    #yc-install .yc-card::before {
+      content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px;
+      background: linear-gradient(135deg, #0a9ef3 0%, #07c0d0 55%, #05d4a0 100%);
+    }
+    #yc-install .yc-top { display: flex; align-items: center; gap: 14px; }
+    #yc-install .yc-icon {
+      flex: none; width: 56px; height: 56px; border-radius: 16px; background: #ffffff;
+      box-shadow: 0 4px 14px rgba(10, 158, 243, .22), inset 0 0 0 1px #eef2f7;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #yc-install .yc-icon img { width: 44px; height: 44px; }
+    #yc-install .yc-text { flex: 1; min-width: 0; }
+    #yc-install .yc-title { font-size: 16px; font-weight: 800; letter-spacing: -.01em; line-height: 1.25; margin: 0; }
+    #yc-install .yc-sub { font-size: 13px; line-height: 1.4; color: #64748b; margin: 3px 0 0; }
+    #yc-install .yc-close {
+      flex: none; align-self: flex-start; width: 32px; height: 32px; margin: -6px -6px 0 0; padding: 0;
+      border: 0; border-radius: 50%; background: transparent; color: #94a3b8; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #yc-install .yc-close:active { background: #f1f5f9; }
+    #yc-install .yc-perks { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0 0; padding: 0; list-style: none; }
+    #yc-install .yc-perks li {
+      font-size: 12px; font-weight: 600; color: #0b78c6; background: #eff8fe;
+      border-radius: 999px; padding: 5px 10px; display: flex; align-items: center; gap: 5px;
+    }
+    #yc-install .yc-actions { display: flex; gap: 10px; margin-top: 14px; }
+    #yc-install .yc-btn {
+      flex: 1; height: 46px; border-radius: 14px; border: 0; cursor: pointer;
+      font: inherit; font-size: 15px; font-weight: 700; -webkit-tap-highlight-color: transparent;
+    }
+    #yc-install .yc-later { flex: 0 0 auto; padding: 0 18px; background: #f1f5f9; color: #334155; }
+    #yc-install .yc-go {
+      color: #ffffff; background: linear-gradient(135deg, #0a9ef3 0%, #07c0d0 55%, #05d4a0 100%);
+      box-shadow: 0 8px 20px rgba(10, 158, 243, .32);
+    }
+    #yc-install .yc-btn:active { transform: scale(.98); }
+    #yc-install .yc-steps { margin: 14px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+    #yc-install .yc-steps li { display: flex; align-items: center; gap: 10px; font-size: 14px; line-height: 1.35; color: #334155; }
+    #yc-install .yc-steps b { color: #0f172a; }
+    #yc-install .yc-n {
+      flex: none; width: 24px; height: 24px; border-radius: 50%; color: #ffffff; font-size: 12px; font-weight: 800;
+      display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(135deg, #0a9ef3 0%, #07c0d0 55%, #05d4a0 100%);
+    }
+    #yc-install .yc-glyph {
+      display: inline-flex; vertical-align: -5px; width: 22px; height: 22px; border-radius: 6px;
+      background: #eff8fe; color: #0a84ff; align-items: center; justify-content: center; margin: 0 2px;
+    }
+    #yc-install .yc-arrow {
+      display: block; width: 18px; height: 18px; margin: -10px auto 0; background: #ffffff;
+      transform: rotate(45deg); border-right: 1px solid #e9edf3; border-bottom: 1px solid #e9edf3;
+      box-shadow: 6px 6px 14px rgba(15, 23, 42, .08);
+    }
+    #yc-install .yc-arrow[hidden] { display: none; }
+    @media (prefers-reduced-motion: reduce) {
+      #yc-install, #yc-splash { transition: none; }
+      #yc-splash .yc-spin { animation-duration: 2s; }
+    }
+  </style>
+
+  <script>
+    // Add to Home Screen.
+    //  - Android (Chrome, Edge, Samsung Internet): the browser's own install dialog, opened from our card.
+    //  - iPhone / iPad: no install API exists, so the card shows the two Share-sheet steps.
+    // Never shown once installed, inside in-app browsers that cannot install, or on desktop.
+    // "Not now" hides it for 14 days; everything degrades silently when storage is blocked.
+    (function () {
+      var KEY = 'yc.install.dismissedAt';
+      var SNOOZE_DAYS = 14;
+      var deferred = null;
+      var shown = false;
+      var ready = false;
+      var ua = navigator.userAgent || '';
+      var isIPad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+      var isIOS = /iPhone|iPod/.test(ua) || isIPad;
+      var inAppBrowser = /FBAN|FBAV|FB_IAB|Instagram|Line\/|GSA\/|Snapchat|Twitter|LinkedInApp|; wv\)/.test(ua);
+      var iosCanInstall = isIOS && !inAppBrowser && /Safari\//.test(ua);   // Safari, and Chrome/Firefox/Edge on iOS 16.4+
+      var iosSafari = iosCanInstall && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+
+      function standalone() {
+        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+      }
+      function phone() {
+        return window.matchMedia ? window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820 : true;
+      }
+      function snoozed() {
+        try {
+          var at = parseInt(localStorage.getItem(KEY) || '0', 10);
+          return at > 0 && Date.now() - at < SNOOZE_DAYS * 864e5;
+        } catch (e) { return false; }
+      }
+      function remember(ms) {
+        try { localStorage.setItem(KEY, String(ms)); } catch (e) {}
+      }
+
+      var ICON = 'icons/Icon-192.png?v=2';
+      var X = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+      var SHARE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg>';
+      var PLUS = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/></svg>';
+      var CHECK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+      function card(kind) {
+        var head =
+          '<div class="yc-top">' +
+            '<div class="yc-icon"><img src="' + ICON + '" alt=""></div>' +
+            '<div class="yc-text">' +
+              '<p class="yc-title" id="yc-install-title">' + (kind === 'ios' ? 'Add YanoClub to your Home Screen' : 'Install the YanoClub app') + '</p>' +
+              '<p class="yc-sub">Open your rewards and orders in one tap, full screen.</p>' +
+            '</div>' +
+            '<button type="button" class="yc-close" data-act="later" aria-label="Close">' + X + '</button>' +
+          '</div>';
+        if (kind === 'ios') {
+          var where = iosSafari ? (isIPad ? 'at the top of Safari' : 'in Safari’s bottom bar') : 'in your browser';
+          return head +
+            '<ol class="yc-steps">' +
+              '<li><span class="yc-n">1</span><span>Tap <span class="yc-glyph">' + SHARE + '</span> <b>Share</b> ' + where + '</span></li>' +
+              '<li><span class="yc-n">2</span><span>Choose <span class="yc-glyph">' + PLUS + '</span> <b>Add to Home Screen</b></span></li>' +
+            '</ol>' +
+            '<div class="yc-actions"><button type="button" class="yc-btn yc-go" data-act="later">Got it</button></div>';
+        }
+        return head +
+          '<ul class="yc-perks">' +
+            '<li>' + CHECK + 'Free</li><li>' + CHECK + 'No app store</li><li>' + CHECK + 'Takes 2 seconds</li>' +
+          '</ul>' +
+          '<div class="yc-actions">' +
+            '<button type="button" class="yc-btn yc-later" data-act="later">Not now</button>' +
+            '<button type="button" class="yc-btn yc-go" data-act="install">Install</button>' +
+          '</div>';
+      }
+
+      function hide(snooze) {
+        var el = document.getElementById('yc-install');
+        if (snooze) remember(Date.now());
+        if (!el) return;
+        el.classList.remove('yc-in');
+        setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 450);
+      }
+
+      function show(kind, force) {
+        if (shown || !document.body) return;
+        if (!force && (standalone() || snoozed() || !phone())) return;
+        shown = true;
+        var el = document.createElement('div');
+        el.id = 'yc-install';
+        el.setAttribute('role', 'dialog');
+        el.setAttribute('aria-labelledby', 'yc-install-title');
+        el.innerHTML = '<div class="yc-card">' + card(kind) + '</div>' +
+          '<span class="yc-arrow"' + (kind === 'ios' && iosSafari && !isIPad ? '' : ' hidden') + '></span>';
+        el.addEventListener('click', function (e) {
+          var b = e.target.closest ? e.target.closest('[data-act]') : null;
+          if (!b) return;
+          if (b.getAttribute('data-act') === 'install' && deferred) {
+            var prompt = deferred;
+            deferred = null;
+            hide(false);
+            prompt.prompt();
+            Promise.resolve(prompt.userChoice).then(function (choice) {
+              if (!choice || choice.outcome !== 'accepted') remember(Date.now());
+            }, function () {});
+          } else {
+            hide(true);
+          }
+        });
+        document.body.appendChild(el);
+        requestAnimationFrame(function () { requestAnimationFrame(function () { el.classList.add('yc-in'); }); });
+      }
+
+      function maybeShow() {
+        if (!ready) return;
+        if (deferred) show('android');
+        else if (iosCanInstall) show('ios');
+      }
+
+      // Chrome fires this when the site can be installed; keep it for our own button.
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        deferred = e;
+        maybeShow();
+      });
+      window.addEventListener('appinstalled', function () {
+        deferred = null;
+        remember(Date.now() + 3650 * 864e5);   // installed: do not ask again
+        hide(false);
+      });
+
+      // Give the app a moment on screen before asking.
+      window.addEventListener('yc-app-ready', function () {
+        setTimeout(function () { ready = true; maybeShow(); }, 3500);
+      }, { once: true });
+
+      // Support / QA: window.ycInstallPrompt.show('ios' | 'android') previews the card.
+      window.ycInstallPrompt = {
+        show: function (kind) {
+          shown = false;
+          var old = document.getElementById('yc-install');
+          if (old && old.parentNode) old.parentNode.removeChild(old);
+          show(kind === 'ios' ? 'ios' : 'android', true);
+        },
+        hide: function () { hide(false); },
+        reset: function () { try { localStorage.removeItem(KEY); } catch (e) {} }
+      };
+    })();
+  </script>
 </head>
 <body>
+  <div id="yc-splash" aria-hidden="true">
+    <img src="icons/Icon-192.png?v=2" alt="">
+    <div class="yc-spin"></div>
+  </div>
+  <script>
+    // Remove the launch screen on the app's first frame (with a safety net), then let the install card start.
+    (function () {
+      var done = false;
+      function ready() {
+        if (done) return;
+        done = true;
+        var s = document.getElementById('yc-splash');
+        if (s) {
+          s.classList.add('yc-gone');
+          setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); }, 300);
+        }
+        window.dispatchEvent(new Event('yc-app-ready'));
+      }
+      window.addEventListener('flutter-first-frame', ready, { once: true });
+      setTimeout(ready, 20000);
+    })();
+  </script>
   <script src="flutter_bootstrap.js?v=8e142c0e590a" async></script>
 </body>
 </html>
