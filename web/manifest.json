@@ -1,32 +1,38 @@
 {
+    "id": "/",
     "name": "YanoClub",
     "short_name": "YanoClub",
-    "start_url": ".",
+    "description": "Rewards from the local shops you love, and the POS for shops that run YanoClub.",
+    "lang": "en",
+    "start_url": "/",
+    "scope": "/",
     "display": "standalone",
+    "orientation": "portrait-primary",
     "background_color": "#ffffff",
     "theme_color": "#0a9ef3",
-    "description": "YanoClub rewards and merchant POS",
-    "orientation": "portrait-primary",
+    "categories": ["lifestyle", "shopping", "business"],
     "prefer_related_applications": false,
     "icons": [
         {
-            "src": "icons/Icon-192.png",
+            "src": "icons/Icon-192.png?v=2",
             "sizes": "192x192",
-            "type": "image/png"
+            "type": "image/png",
+            "purpose": "any"
         },
         {
-            "src": "icons/Icon-512.png",
+            "src": "icons/Icon-512.png?v=2",
             "sizes": "512x512",
-            "type": "image/png"
+            "type": "image/png",
+            "purpose": "any"
         },
         {
-            "src": "icons/Icon-maskable-192.png",
+            "src": "icons/Icon-maskable-192.png?v=2",
             "sizes": "192x192",
             "type": "image/png",
             "purpose": "maskable"
         },
         {
-            "src": "icons/Icon-maskable-512.png",
+            "src": "icons/Icon-maskable-512.png?v=2",
             "sizes": "512x512",
             "type": "image/png",
             "purpose": "maskable"
