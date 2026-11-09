@@ -50,6 +50,23 @@ class CustomerInsights extends StatelessWidget {
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SectionHeader(title: 'Customer overview', padding: EdgeInsets.only(top: Space.xl, bottom: Space.sm)),
+      // What this customer still owes: sales recorded as "payment pending".
+      if (s.pendingPayments.any)
+        Container(
+          margin: const EdgeInsets.only(bottom: Space.sm),
+          padding: const EdgeInsets.all(Space.md),
+          decoration: BoxDecoration(color: AppColors.warningSoft, borderRadius: BorderRadius.circular(Radii.md), border: Border.all(color: AppColors.warning.withValues(alpha: 0.35))),
+          child: Row(children: [
+            const Icon(LucideIcons.clock, size: 18, color: AppColors.warning),
+            const SizedBox(width: Space.sm),
+            Expanded(
+              child: Text(
+                '${Fmt.money(s.pendingPayments.amount, currency: cur)} to collect · ${Fmt.plural(s.pendingPayments.count, 'sale')} with payment pending',
+                style: const TextStyle(color: AppColors.slate800, fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+            ),
+          ]),
+        ),
       Row(children: [
         Expanded(child: _Stat(icon: LucideIcons.receipt, color: AppColors.blueDeep, label: 'Total sales', value: '${s.salesCount}', note: last30 > 0 ? '$last30 in last 30 days' : 'All time')),
         const SizedBox(width: Space.sm),

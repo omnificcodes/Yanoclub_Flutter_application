@@ -22,6 +22,7 @@ import '../auth/session_controller.dart';
 import 'customers_screens.dart';
 import 'industry.dart';
 import 'merchant_providers.dart';
+import 'payment_methods.dart';
 import 'sale_fields_form.dart';
 
 /// New sale: bill (items or a typed amount) → customer → confirm → server result.
@@ -84,6 +85,11 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
   final Map<String, String> _saleFieldValues = {};
   bool _showSaleFieldErrors = false;
   List<SaleField> get _saleFields => _catalog?.saleFields ?? const [];
+
+  // How the sale is paid. Null until the cashier taps: the server's default (Cash) applies.
+  String? _paymentPick;
+  List<PaymentOption> get _paymentOptions => _catalog?.paymentMethods ?? const [];
+  String? get _payment => _paymentOptions.isEmpty ? null : (_paymentOptions.any((o) => o.key == _paymentPick) ? _paymentPick : _catalog?.initialPayment);
 
   // ── Bill maths ───────────────────────────────────────────────────────────
   Catalog? get _catalog => ref.read(merchantCatalogProvider).value;
@@ -212,6 +218,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
       final r = await ref.read(merchantRepositoryProvider)!.recordSale(
         customerId: _customer!.id,
         extraFields: Map.of(_saleFieldValues),
+        paymentMethod: _payment,
         // The owner's on-screen pick is the only card stamped (none when nothing is picked).
         stampSelection: true,
         stampCardId: _stampCard == null ? null : toInt(_stampCard!['id']),
@@ -317,6 +324,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
         _extraResults.clear();
         _saleFieldValues.clear();
         _showSaleFieldErrors = false;
+        _paymentPick = null; // every new sale starts on the default again
       });
 
   @override
@@ -372,6 +380,9 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
                   onChangeCustomer: _pickCustomer,
                   onNext: _billOk ? _next : null,
                   onRetryCatalog: () => ref.invalidate(merchantCatalogProvider),
+                  paymentOptions: _paymentOptions,
+                  payment: _payment,
+                  onPayment: (k) => setState(() => _paymentPick = k),
                 ),
               _Stage.customer => _CustomerStage(onPick: _pickCustomer, onScan: () async {
                   final c = await context.push<PosCustomer>('/merchant/scan?return=1');
@@ -400,6 +411,9 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
                   saleFieldValues: _saleFieldValues,
                   showSaleFieldErrors: _showSaleFieldErrors,
                   onSaleField: (k, v) => setState(() => _saleFieldValues[k] = v),
+                  paymentOptions: _paymentOptions,
+                  payment: _payment,
+                  onPayment: (k) => setState(() => _paymentPick = k),
                 ),
               _Stage.done => _DoneStage(
                   currency: currency,
@@ -411,6 +425,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
                   extrasExpected: [if (_stampCard != null || (_result?.stampCards.isNotEmpty ?? false)) 'stamp', if (_cashback != null) 'cashback', if (_voucher != null) 'voucher'],
                   onRetryExtra: (kind) => _runExtras(only: kind),
                   onAnother: _reset,
+                  payment: _paymentOptions.where((o) => o.key == _payment).firstOrNull,
                 ),
             },
           ),
@@ -452,8 +467,14 @@ class _BillStage extends StatefulWidget {
     required this.onChangeCustomer,
     required this.onNext,
     required this.onRetryCatalog,
+    required this.paymentOptions,
+    required this.payment,
+    required this.onPayment,
   });
 
+  final List<PaymentOption> paymentOptions;
+  final String? payment;
+  final ValueChanged<String> onPayment;
   final String currency;
   final _BillMode mode;
   final ValueChanged<_BillMode> onMode;
@@ -550,7 +571,17 @@ class _BillStageState extends State<_BillStage> {
                         ),
                 ),
         ),
-        _BillFooter(currency: widget.currency, summary: widget.summary, preview: widget.preview, loading: widget.previewLoading, label: widget.customer == null ? 'Next: customer' : 'Review sale', onNext: widget.onNext),
+        _BillFooter(
+          currency: widget.currency,
+          summary: widget.summary,
+          preview: widget.preview,
+          loading: widget.previewLoading,
+          label: widget.customer == null ? 'Next: customer' : 'Review sale',
+          onNext: widget.onNext,
+          paymentOptions: widget.paymentOptions,
+          payment: widget.payment,
+          onPayment: widget.onPayment,
+        ),
       ],
     );
   }
@@ -834,7 +865,10 @@ class _QtyStepper extends StatelessWidget {
 
 /// Sticky footer: subtotal / tax lines / total + reward preview + next button.
 class _BillFooter extends StatelessWidget {
-  const _BillFooter({required this.currency, required this.summary, required this.preview, required this.loading, required this.label, required this.onNext});
+  const _BillFooter({required this.currency, required this.summary, required this.preview, required this.loading, required this.label, required this.onNext, this.paymentOptions = const [], this.payment, this.onPayment});
+  final List<PaymentOption> paymentOptions;
+  final String? payment;
+  final ValueChanged<String>? onPayment;
   final String currency;
   final _BillSummary summary;
   final RewardPreview? preview;
@@ -852,6 +886,11 @@ class _BillFooter extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          // How the customer is paying: Cash unless the cashier picks another.
+          if (paymentOptions.isNotEmpty && onPayment != null) ...[
+            PaymentMethodPicker(options: paymentOptions, selected: payment, onChanged: onPayment!),
+            const SizedBox(height: Space.md),
+          ],
           if (s.hasTax) ...[
             _kv('Subtotal', Fmt.money(s.subtotal, currency: currency), t),
             for (final e in s.taxBreakdown) _kv('${e.$1.name} (${e.$1.percentLabel})', Fmt.money(e.$2, currency: currency), t),
@@ -1342,7 +1381,13 @@ class _ConfirmStage extends ConsumerWidget {
     required this.saleFieldValues,
     required this.showSaleFieldErrors,
     required this.onSaleField,
+    required this.paymentOptions,
+    required this.payment,
+    required this.onPayment,
   });
+  final List<PaymentOption> paymentOptions;
+  final String? payment;
+  final ValueChanged<String> onPayment;
   final Map<String, String> saleFieldValues;
   final bool showSaleFieldErrors;
   final void Function(String key, String value) onSaleField;
@@ -1381,6 +1426,20 @@ class _ConfirmStage extends ConsumerWidget {
             ],
             const SizedBox(height: Space.lg),
             _ReceiptCard(summary: summary, currency: currency),
+            if (paymentOptions.isNotEmpty) ...[
+              const SizedBox(height: Space.md),
+              SurfaceCard(
+                padding: const EdgeInsets.all(Space.lg),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  PaymentMethodPicker(options: paymentOptions, selected: payment, onChanged: onPayment),
+                  if (paymentOptions.where((o) => o.key == payment).firstOrNull?.pending ?? false)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Space.sm),
+                      child: Text('${customer.name} pays later. The sale is recorded now and stays under Pending in Sales until you mark it paid.', style: t.bodySmall?.copyWith(color: AppColors.warning, fontWeight: FontWeight.w600)),
+                    ),
+                ]),
+              ),
+            ],
             const SizedBox(height: Space.md),
             if (preview != null) _PreviewCard(preview: preview!, currency: currency),
             const SizedBox(height: Space.md),
@@ -1441,7 +1500,11 @@ class _DoneStage extends StatelessWidget {
     required this.extrasExpected,
     required this.onRetryExtra,
     required this.onAnother,
+    this.payment,
   });
+
+  /// How this sale was paid (null on servers without payment tracking).
+  final PaymentOption? payment;
   final String currency;
   final _BillSummary summary;
   final PosCustomer customer;
@@ -1471,6 +1534,8 @@ class _DoneStage extends StatelessWidget {
               child: Column(children: [
                 _kv('Customer', customer.name, t),
                 _kv('Bill', Fmt.money(result.amount ?? summary.total, currency: currency), t),
+                // A retried sale keeps the method it was first saved with, so nothing is claimed for a duplicate.
+                if (payment != null && !result.duplicate) _kv('Payment', payment!.pending ? 'Pending' : payment!.label, t),
                 _kv('Points added', '+${Fmt.points(result.pointsEarned)}', t, highlight: true),
                 _kv('Reference', '#${result.purchaseId}', t),
               ]),

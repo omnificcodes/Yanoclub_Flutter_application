@@ -3,8 +3,11 @@ import 'package:dio/dio.dart';
 import '../../core/network/api_client.dart';
 import '../../core/utils/format.dart';
 import '../models/loyalty.dart';
+import '../models/payment.dart';
 import '../models/shop.dart';
 import '../models/shop_order.dart';
+
+export '../models/payment.dart';
 
 /// A customer as the counter sees them (per-business balance).
 class PosCustomer {
@@ -179,7 +182,7 @@ List<SaleFieldValue> parseSaleFieldValues(dynamic v) => listOfMaps(v)
     .toList();
 
 class Catalog {
-  const Catalog({required this.currency, this.taxPercent, required this.taxEnabled, required this.categories, this.taxLines = const [], this.saleFields = const []});
+  const Catalog({required this.currency, this.taxPercent, required this.taxEnabled, required this.categories, this.taxLines = const [], this.saleFields = const [], this.paymentMethods = const [], this.defaultPayment});
   final String currency;
   final double? taxPercent;
   final bool taxEnabled;
@@ -187,6 +190,14 @@ class Catalog {
 
   /// Extra details to capture on a sale for this shop's industry (may be empty).
   final List<SaleField> saleFields;
+
+  /// How a sale can be paid (Cash, UPI, Card, Payment pending). Empty on servers that do not
+  /// track it yet: the sale screen then shows no choice and sends nothing.
+  final List<PaymentOption> paymentMethods;
+  final String? defaultPayment;
+
+  /// The method preselected on a new sale, or null when the server has no choices.
+  String? get initialPayment => paymentMethods.isEmpty ? null : (paymentMethods.any((o) => o.key == defaultPayment) ? defaultPayment : paymentMethods.first.key);
 
   /// Named split of [taxPercent] (CGST/SGST…); empty means a single "Tax" line.
   final List<TaxLine> taxLines;
@@ -204,6 +215,8 @@ class Catalog {
         taxEnabled: toBool(d['tax_enabled']),
         taxLines: listOfMaps(d['tax_lines']).map(TaxLine.fromJson).toList(),
         saleFields: listOfMaps(d['sale_fields']).map(SaleField.fromJson).where((f) => f.key.isNotEmpty).toList(),
+        paymentMethods: PaymentOption.listFrom(d['payment_methods']),
+        defaultPayment: toStr(d['default_payment_method']),
         categories: listOfMaps(d['categories'])
             .map((c) => CatalogCategory(id: c['id'] == null ? null : toInt(c['id']), name: toStr(c['name']) ?? 'Items', items: listOfMaps(c['items']).map(CatalogItem.fromJson).toList()))
             .toList(),
@@ -258,11 +271,18 @@ class OrderDetails {
 }
 
 class MerchantTransaction {
-  const MerchantTransaction({required this.id, required this.amount, this.pointsEarned, required this.processed, this.invoiceNo, this.source, this.staffName, this.customerId, this.customerName, this.customerPhone, this.createdAt, this.order, this.saleFields = const []});
+  const MerchantTransaction({this.payment, this.paymentSettledAt, required this.id, required this.amount, this.pointsEarned, required this.processed, this.invoiceNo, this.source, this.staffName, this.customerId, this.customerName, this.customerPhone, this.createdAt, this.order, this.saleFields = const []});
   final OrderDetails? order;
 
   /// Industry details captured with the sale (e.g. vehicle number).
   final List<SaleFieldValue> saleFields;
+
+  /// How it was paid; null when nothing was recorded (older sales, older servers).
+  final PaymentOption? payment;
+
+  /// When a sale that was pending got paid.
+  final DateTime? paymentSettledAt;
+  bool get paymentPending => payment?.pending ?? false;
   final int id;
   final double amount;
   final int? pointsEarned;
@@ -291,6 +311,8 @@ class MerchantTransaction {
       createdAt: Fmt.parseDate(j['created_at']),
       order: j['order'] is Map ? OrderDetails.fromJson(mapOf(j['order'])) : null,
       saleFields: parseSaleFieldValues(j['sale_fields']),
+      payment: PaymentOption.fromJson(j['payment']),
+      paymentSettledAt: Fmt.parseDate(j['payment_settled_at']),
     );
   }
 }
@@ -311,7 +333,21 @@ class TodayStats {
 }
 
 class TransactionsPage {
-  const TransactionsPage({required this.items, required this.page, required this.lastPage, required this.total, required this.today, required this.currency, this.allTime, this.day});
+  const TransactionsPage({
+    required this.items,
+    required this.page,
+    required this.lastPage,
+    required this.total,
+    required this.today,
+    required this.currency,
+    this.allTime,
+    this.day,
+    this.paymentMethods = const [],
+    this.paymentsToday = const [],
+    this.paymentsAllTime = const [],
+    this.paymentsDay,
+    this.pending = PendingPayments.none,
+  });
   final List<MerchantTransaction> items;
   final int page;
   final int lastPage;
@@ -322,6 +358,18 @@ class TransactionsPage {
   final TodayStats? allTime;
   /// Totals for the `date` filter (null without one, or on older servers).
   final TodayStats? day;
+
+  /// The choices for marking a sale paid. Empty when the server does not track payments.
+  final List<PaymentOption> paymentMethods;
+
+  /// Sales and amount per payment method: today, all time, and for the `date` filter.
+  final List<PaymentTotal> paymentsToday;
+  final List<PaymentTotal> paymentsAllTime;
+  final List<PaymentTotal>? paymentsDay;
+
+  /// Money still to collect across all of the shop's sales.
+  final PendingPayments pending;
+  bool get tracksPayments => paymentMethods.isNotEmpty;
   bool get hasMore => page < lastPage;
 }
 
@@ -352,6 +400,9 @@ class CustomerSummary {
   DateTime? get firstVisit => Fmt.parseDate(sales['first_at']);
   DateTime? get lastVisit => Fmt.parseDate(sales['last_at']);
   DateTime? get joinedAt => Fmt.parseDate(customer['joined_at']);
+
+  /// What this customer still owes the shop (sales marked "payment pending").
+  PendingPayments get pendingPayments => PendingPayments.fromJson(sales['pending_payments']);
 
   factory CustomerSummary.fromJson(Map<String, dynamic> j) => CustomerSummary(j);
 }
@@ -456,9 +507,12 @@ class MerchantRepository {
     int? stampCardId,
     // Industry sale fields keyed by SaleField.key (e.g. {'vehicle_number': 'KL 07 AB 1234'}).
     Map<String, String> extraFields = const {},
+    // How it was paid (cash | upi | card | pending). Null on servers that do not offer the choice.
+    String? paymentMethod,
   }) async {
     final extras = {for (final e in extraFields.entries) if (e.value.trim().isNotEmpty) e.key: e.value.trim()};
     final r = await _api.post('/store-purchase', data: {
+      if (paymentMethod != null && paymentMethod.isNotEmpty) 'payment_method': paymentMethod,
       if (extras.isNotEmpty) 'extra_fields': extras,
       if (stampSelection) 'stamp_selection': true,
       if (stampSelection && stampCardId != null) 'stamp_card_id': stampCardId,
@@ -488,9 +542,11 @@ class MerchantRepository {
     );
   }
 
-  Future<TransactionsPage> transactions({int page = 1, String? q, String? date}) async {
-    final r = await _api.get('/mobile/merchant/transactions', query: {'key': key, 'page': page, if (q != null && q.isNotEmpty) 'q': q, if (date != null) 'date': date});
+  /// [payment] narrows the list to one method (`pending`, `cash`, `upi`, `card`…).
+  Future<TransactionsPage> transactions({int page = 1, String? q, String? date, String? payment}) async {
+    final r = await _api.get('/mobile/merchant/transactions', query: {'key': key, 'page': page, if (q != null && q.isNotEmpty) 'q': q, if (date != null) 'date': date, if (payment != null && payment.isNotEmpty) 'payment': payment});
     final meta = mapOf(r['meta']);
+    final payments = mapOf(meta['payments']);
     return TransactionsPage(
       items: listOfMaps(r['data']).map(MerchantTransaction.fromJson).toList(),
       page: toInt(meta['current_page'], 1),
@@ -500,7 +556,18 @@ class MerchantRepository {
       allTime: TodayStats.fromJson(meta['all_time']),
       day: TodayStats.fromJson(meta['day']),
       currency: toStr(meta['currency']) ?? '₹',
+      paymentMethods: PaymentOption.listFrom(meta['payment_methods']),
+      paymentsToday: PaymentTotal.listFrom(payments['today']),
+      paymentsAllTime: PaymentTotal.listFrom(payments['all_time']),
+      paymentsDay: payments['day'] is List ? PaymentTotal.listFrom(payments['day']) : null,
+      pending: PendingPayments.fromJson(meta['pending']),
     );
+  }
+
+  /// Mark a pending sale as paid, or correct how a sale was paid. Returns the updated sale and the server's message.
+  Future<({MerchantTransaction sale, String message})> setSalePayment(int saleId, String paymentMethod) async {
+    final r = await _api.post('/mobile/merchant/transactions/$saleId/payment', data: {'key': key, 'payment_method': paymentMethod});
+    return (sale: MerchantTransaction.fromJson(mapOf(r['data'])), message: toStr(r['message']) ?? 'Payment updated.');
   }
 
   Future<List<Map<String, dynamic>>> staff() async => listOfMaps((await _api.get('/get-staff', query: {'key': key}))['data']);

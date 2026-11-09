@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/debouncer.dart';
@@ -14,12 +15,16 @@ import '../../shared/repositories/merchant_repository.dart';
 import '../auth/session_controller.dart';
 import '../discovery/discovery_widgets.dart';
 import 'merchant_providers.dart';
+import 'payment_methods.dart';
 import 'sale_fields_form.dart';
 
 class TransactionTile extends StatelessWidget {
-  const TransactionTile({super.key, required this.tx, required this.currency});
+  const TransactionTile({super.key, required this.tx, required this.currency, this.onPayment});
   final MerchantTransaction tx;
   final String currency;
+
+  /// Tap on the payment badge: mark a pending sale as paid, or correct the method.
+  final VoidCallback? onPayment;
 
   @override
   Widget build(BuildContext context) {
@@ -51,7 +56,9 @@ class TransactionTile extends StatelessWidget {
           // Older rows (before points_earned existed) have no figure to show.
           tx.pointsEarned != null
               ? Text('+${Fmt.points(tx.pointsEarned)} pts', style: t.bodySmall?.copyWith(color: AppColors.success, fontWeight: FontWeight.w700))
-              : (tx.processed ? const SizedBox.shrink() : const Pill('Pending', color: AppColors.warningSoft, textColor: AppColors.warning, small: true)),
+              : (tx.processed ? const SizedBox.shrink() : const Pill('Points pending', color: AppColors.slate100, textColor: AppColors.slate600, small: true)),
+          // How it was paid. Sales from before payment tracking show nothing.
+          if (tx.payment != null) Padding(padding: EdgeInsets.only(top: onPayment == null ? 4 : 0), child: PaymentPill(option: tx.payment!, onTap: onPayment)),
         ]),
       ]),
     );
@@ -79,6 +86,10 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
   Object? _error;
   DateTime? _date;
 
+  /// Payment method the list is narrowed to (`pending`, `cash`…); null shows every sale.
+  String? _payment;
+  int _request = 0;
+
   @override
   void initState() {
     super.initState();
@@ -98,27 +109,57 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
 
   String? get _dateParam => _date == null ? null : '${_date!.year}-${_date!.month.toString().padLeft(2, '0')}-${_date!.day.toString().padLeft(2, '0')}';
 
-  Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+  /// [silent] refreshes in place, e.g. after a payment was marked as received.
+  Future<void> _load({bool silent = false}) async {
+    final request = ++_request;
+    if (!silent) setState(() { _loading = true; _error = null; });
     try {
-      final p = await ref.read(merchantRepositoryProvider)!.transactions(q: _search.text, date: _dateParam);
-      if (!mounted) return;
-      setState(() { _page = p; _items..clear()..addAll(p.items); _loading = false; });
+      final p = await ref.read(merchantRepositoryProvider)!.transactions(q: _search.text, date: _dateParam, payment: _payment);
+      if (!mounted || request != _request) return;
+      setState(() { _page = p; _items..clear()..addAll(p.items); _loading = false; _error = null; });
     } catch (e) {
-      if (mounted) setState(() { _error = e; _loading = false; });
+      if (!mounted || request != _request) return;
+      if (!silent || _page == null) setState(() { _error = e; _loading = false; });
     }
   }
 
   Future<void> _loadMore() async {
     final p = _page;
     if (_more || _loading || p == null || !p.hasMore) return;
+    final request = _request;
     setState(() => _more = true);
     try {
-      final n = await ref.read(merchantRepositoryProvider)!.transactions(page: p.page + 1, q: _search.text, date: _dateParam);
-      if (!mounted) return;
+      final n = await ref.read(merchantRepositoryProvider)!.transactions(page: p.page + 1, q: _search.text, date: _dateParam, payment: _payment);
+      if (!mounted || request != _request) return;
       setState(() { _page = n; _items.addAll(n.items); });
     } catch (_) {} finally {
       if (mounted) setState(() => _more = false);
+    }
+  }
+
+  void _filterBy(String? payment) {
+    if (payment == _payment) return;
+    Haptics.select();
+    setState(() => _payment = payment);
+    _load();
+  }
+
+  /// Mark a pending sale as paid, or correct how a sale was paid.
+  Future<void> _changePayment(MerchantTransaction tx, String currency) async {
+    final p = _page;
+    if (p == null || !p.tracksPayments) return;
+    final picked = await showPaymentSheet(context, options: p.paymentMethods, current: tx.payment, customerName: tx.customerName ?? 'Customer', amount: tx.amount, currency: currency);
+    if (picked == null || !mounted) return;
+    try {
+      final r = await ref.read(merchantRepositoryProvider)!.setSalePayment(tx.id, picked);
+      if (!mounted) return;
+      Haptics.success();
+      showToast(context, r.message);
+      ref.invalidate(merchantTransactionsProvider); // the POS home's recent sales
+      if (tx.customerId != null) ref.invalidate(merchantCustomerSummaryProvider(tx.customerId!));
+      await _load(silent: true);
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message, error: true);
     }
   }
 
@@ -146,28 +187,66 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
           padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.sm),
           child: SearchField(controller: _search, hint: _searchHint(ref.watch(merchantCatalogProvider).value?.saleFields ?? const []), onChanged: (_) { setState(() {}); _debounce(_load); }, onClear: () { _search.clear(); _load(); }),
         ),
-        if (_page != null && _search.text.isEmpty) _summary(_page!, currency),
+        if (_page != null && _page!.tracksPayments) Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: _paymentFilters(_page!, currency)),
+        // The six totals describe every sale, so they give way to the list while a payment filter is on.
+        if (_page != null && _search.text.isEmpty && _payment == null) _summary(_page!, currency),
         Expanded(
           child: RefreshIndicator(
             color: AppColors.blue,
-            onRefresh: _load,
+            onRefresh: () => _load(silent: _page != null),
             child: _loading
                 ? const SkeletonList(count: 6, height: 72)
                 : _error != null
                     ? ListView(children: [ErrorState(error: _error!, onRetry: _load)])
                     : _items.isEmpty
-                        ? ListView(children: const [EmptyState(icon: LucideIcons.receipt, title: 'No sales found', message: 'Try a different search or date.')])
+                        ? ListView(children: [
+                            _payment == 'pending'
+                                ? const EmptyState(icon: LucideIcons.circleCheck, title: 'Nothing to collect', message: 'No sale is waiting for payment.')
+                                : const EmptyState(icon: LucideIcons.receipt, title: 'No sales found', message: 'Try a different search, date or payment filter.'),
+                          ])
                         : ListView.separated(
                             controller: _scroll,
                             physics: const AlwaysScrollableScrollPhysics(),
                             padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 120),
                             itemCount: _items.length + (_more ? 1 : 0),
                             separatorBuilder: (_, __) => const SizedBox(height: Space.sm),
-                            itemBuilder: (_, i) => i < _items.length ? TransactionTile(tx: _items[i], currency: currency) : const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2))),
+                            itemBuilder: (_, i) => i < _items.length
+                                ? TransactionTile(tx: _items[i], currency: currency, onPayment: _page!.tracksPayments ? () => _changePayment(_items[i], currency) : null)
+                                : const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2))),
                           ),
           ),
         ),
       ]),
+    );
+  }
+
+  /// "All · Pending ₹650 · Cash · UPI · Card": one tap narrows the list, with what each one adds up to.
+  Widget _paymentFilters(TransactionsPage p, String currency) {
+    // For a picked day the day's totals; otherwise everything the shop has recorded.
+    final totals = (_date != null ? p.paymentsDay : null) ?? p.paymentsAllTime;
+    final shown = totals.where((t) => t.count > 0 || p.paymentMethods.any((o) => o.key == t.option.key)).toList()
+      ..sort((a, b) => (b.option.pending ? 1 : 0) - (a.option.pending ? 1 : 0)); // what is owed comes first
+    return SizedBox(
+      height: 38,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: Space.page),
+        children: [
+          _PaymentFilterChip(label: 'All', selected: _payment == null, onTap: () => _filterBy(null)),
+          for (final t in shown)
+            Padding(
+              padding: const EdgeInsets.only(left: Space.sm),
+              child: _PaymentFilterChip(
+                label: t.option.short,
+                detail: t.count == 0 ? null : (t.option.pending ? '${Fmt.money(t.amount, currency: currency)} · ${t.count}' : '${t.count}'),
+                tone: t.option.tone,
+                attention: t.option.pending && t.count > 0,
+                selected: _payment == t.option.key,
+                onTap: () => _filterBy(_payment == t.option.key ? null : t.option.key),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -200,6 +279,54 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
           ]),
         ],
       ]),
+    );
+  }
+}
+
+class _PaymentFilterChip extends StatelessWidget {
+  const _PaymentFilterChip({required this.label, required this.selected, required this.onTap, this.detail, this.tone = 'slate', this.attention = false});
+  final String label;
+
+  /// Count, or amount and count for what is still owed.
+  final String? detail;
+  final String tone;
+  final bool attention;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = paymentColors(tone);
+    final bg = selected ? AppColors.slate900 : (attention ? c.bg : Colors.white);
+    final fg = selected ? Colors.white : (attention ? c.fg : AppColors.slate700);
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      label: detail == null ? label : '$label, $detail',
+      onTap: onTap,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 13),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(Radii.pill),
+            border: Border.all(color: selected ? AppColors.slate900 : (attention ? c.fg.withValues(alpha: 0.45) : AppColors.hairline)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(label, style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 12.5)),
+            if (detail != null) ...[
+              const SizedBox(width: 6),
+              Text(detail!, style: TextStyle(color: selected ? Colors.white70 : (attention ? c.fg : AppColors.slate500), fontWeight: FontWeight.w700, fontSize: 11.5)),
+            ],
+          ]),
+        ),
+      ),
     );
   }
 }

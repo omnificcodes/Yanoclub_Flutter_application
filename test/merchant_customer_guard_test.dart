@@ -42,7 +42,7 @@ class _Repo extends MerchantRepository {
   @override
   Future<Map<String, dynamic>> recentActivity(int customerId) async => {'data': []};
   @override
-  Future<TransactionsPage> transactions({int page = 1, String? q, String? date}) async => const TransactionsPage(items: [], page: 1, lastPage: 1, total: 0, today: TodayStats(count: 0, sales: 0, points: 0), currency: '₹');
+  Future<TransactionsPage> transactions({int page = 1, String? q, String? date, String? payment}) async => const TransactionsPage(items: [], page: 1, lastPage: 1, total: 0, today: TodayStats(count: 0, sales: 0, points: 0), currency: '₹');
 }
 
 final _claimables = Claimables.fromJson({
