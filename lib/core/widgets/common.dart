@@ -334,6 +334,16 @@ Future<T?> showAppSheet<T>(BuildContext context, {required Widget child, bool sc
   );
 }
 
+/// Closes a sheet opened with [showAppSheet], handing [result] back to its caller.
+///
+/// Use this, not `Navigator.pop(context)`, in closures built with the context of
+/// a tab screen inside a shell: that context's nearest navigator is the tab's
+/// branch navigator (a single page), while the sheet sits on the root navigator.
+/// Popping the branch instead silently drops the choice and leaves the sheet open.
+void closeAppSheet<T extends Object?>(BuildContext context, [T? result]) {
+  Navigator.of(context, rootNavigator: true).pop<T>(result);
+}
+
 void showToast(BuildContext context, String message, {bool error = false, IconData? icon}) {
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;

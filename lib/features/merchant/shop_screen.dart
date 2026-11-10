@@ -205,7 +205,7 @@ Future<void> _pickIndustry(BuildContext context, WidgetRef ref, IndustryTheme cu
           final selected = th.slug == current.slug;
           return InkWell(
             borderRadius: BorderRadius.circular(Radii.lg),
-            onTap: () => Navigator.pop(context, th),
+            onTap: () => closeAppSheet(context, th),
             child: Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(color: selected ? th.accentSoft : Colors.white, borderRadius: BorderRadius.circular(Radii.lg), border: Border.all(color: selected ? th.accent : AppColors.hairline, width: selected ? 1.6 : 1)),

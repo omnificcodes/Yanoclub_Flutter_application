@@ -159,8 +159,8 @@ class _MerchantRewardsScreenState extends ConsumerState<MerchantRewardsScreen> {
       context,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(padding: const EdgeInsets.symmetric(vertical: Space.md), child: Text('What do you want to create?', style: Theme.of(context).textTheme.headlineSmall)),
-        ListTile(leading: const IconBox(LucideIcons.ticket, color: AppColors.voucherRed), title: const Text('Gift voucher'), subtitle: const Text('A discount the customer can see right away'), onTap: () => Navigator.pop(context, 'normal')),
-        ListTile(leading: const IconBox(LucideIcons.sparkles, color: AppColors.purple), title: const Text('Scratch card'), subtitle: const Text('Hidden until the customer scratches it'), onTap: () => Navigator.pop(context, 'scratch')),
+        ListTile(leading: const IconBox(LucideIcons.ticket, color: AppColors.voucherRed), title: const Text('Gift voucher'), subtitle: const Text('A discount the customer can see right away'), onTap: () => closeAppSheet(context, 'normal')),
+        ListTile(leading: const IconBox(LucideIcons.sparkles, color: AppColors.purple), title: const Text('Scratch card'), subtitle: const Text('Hidden until the customer scratches it'), onTap: () => closeAppSheet(context, 'scratch')),
       ]),
     );
     if (type != null && context.mounted) context.push('/merchant/rewards/new-voucher?type=$type');
