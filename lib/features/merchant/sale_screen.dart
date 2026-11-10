@@ -108,7 +108,28 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
     super.initState();
     if (widget.customerId != null) {
       final recent = ref.read(recentCustomersProvider).where((c) => c.id == widget.customerId).firstOrNull;
-      if (recent != null) _customer = recent;
+      if (recent != null) {
+        _customer = recent;
+      } else {
+        _loadCustomer(widget.customerId!);
+      }
+    }
+  }
+
+  /// Opened by a link (a customer page reached directly, a notification) with a
+  /// customer the counter has not touched this session: fetch them so the sale
+  /// does not silently start without a customer.
+  Future<void> _loadCustomer(int id) async {
+    final repo = ref.read(merchantRepositoryProvider);
+    if (repo == null) return;
+    try {
+      final c = (await repo.customerSummary(id)).asPosCustomer;
+      if (!mounted || _customer != null) return;
+      ref.read(recentCustomersProvider.notifier).push(c);
+      setState(() => _customer = c);
+      _refreshPreview();
+    } on ApiException {
+      // Not this shop's customer or offline: the cashier picks one on the next step.
     }
   }
 
@@ -341,9 +362,10 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
         setState(() => _stage = _stage == _Stage.confirm ? (_customer == null ? _Stage.customer : _Stage.bill) : _Stage.bill);
       },
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.background,
         appBar: AppBar(
-          backgroundColor: Colors.white,
+          backgroundColor: AppColors.background,
+          scrolledUnderElevation: 0,
           title: Text(switch (_stage) { _Stage.bill => 'New sale', _Stage.customer => 'Who is paying?', _Stage.confirm => 'Confirm sale', _Stage.done => 'Sale recorded' }),
           leading: IconButton(
             icon: Icon(_stage == _Stage.bill || _stage == _Stage.done ? LucideIcons.x : LucideIcons.arrowLeft),
@@ -351,7 +373,15 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
           ),
           actions: [
             if (_stage == _Stage.bill && _mode == _BillMode.items && _lines.isNotEmpty)
-              TextButton(onPressed: () { setState(_lines.clear); _refreshPreview(); }, child: const Text('Clear')),
+              Padding(
+                padding: const EdgeInsets.only(right: Space.sm),
+                child: TextButton.icon(
+                  onPressed: () { setState(_lines.clear); _refreshPreview(); },
+                  style: TextButton.styleFrom(foregroundColor: AppColors.slate600, padding: const EdgeInsets.symmetric(horizontal: 12), shape: const StadiumBorder()),
+                  icon: const Icon(LucideIcons.eraser, size: 15),
+                  label: const Text('Clear'),
+                ),
+              ),
           ],
         ),
         body: AnimatedSwitcher(
@@ -508,18 +538,10 @@ class _BillStageState extends State<_BillStage> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.sm),
+          padding: const EdgeInsets.fromLTRB(Space.page, Space.xs, Space.page, Space.md),
           child: Column(children: [
             if (widget.customer != null) ...[_CustomerStrip(customer: widget.customer!, onChange: widget.onChangeCustomer), const SizedBox(height: Space.md)],
-            SegmentedButton<_BillMode>(
-              segments: const [
-                ButtonSegment(value: _BillMode.items, icon: Icon(LucideIcons.layoutGrid, size: 16), label: Text('Items')),
-                ButtonSegment(value: _BillMode.amount, icon: Icon(LucideIcons.hash, size: 16), label: Text('Enter amount')),
-              ],
-              selected: {widget.mode},
-              onSelectionChanged: (s) => widget.onMode(s.first),
-              style: SegmentedButton.styleFrom(selectedBackgroundColor: AppColors.slate900, selectedForegroundColor: Colors.white, side: const BorderSide(color: AppColors.hairline)),
-            ),
+            _ModeSwitch(mode: widget.mode, onChanged: widget.onMode),
           ]),
         ),
         Expanded(
@@ -571,6 +593,71 @@ class _BillStageState extends State<_BillStage> {
           onNext: widget.onNext,
         ),
       ],
+    );
+  }
+}
+
+/// Items / Enter amount: a pill track with a sliding white thumb.
+class _ModeSwitch extends StatelessWidget {
+  const _ModeSwitch({required this.mode, required this.onChanged});
+  final _BillMode mode;
+  final ValueChanged<_BillMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = mode == _BillMode.items;
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: AppColors.slate200.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(Radii.pill)),
+      child: Stack(children: [
+        AnimatedAlign(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: items ? Alignment.centerLeft : Alignment.centerRight,
+          child: FractionallySizedBox(
+            widthFactor: 0.5,
+            child: Container(
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(Radii.pill), boxShadow: Shadows.card),
+            ),
+          ),
+        ),
+        Row(children: [
+          Expanded(child: _ModeTab(icon: LucideIcons.layoutGrid, label: 'Items', active: items, onTap: () => onChanged(_BillMode.items))),
+          Expanded(child: _ModeTab(icon: LucideIcons.hash, label: 'Enter amount', active: !items, onTap: () => onChanged(_BillMode.amount))),
+        ]),
+      ]),
+    );
+  }
+}
+
+class _ModeTab extends StatelessWidget {
+  const _ModeTab({required this.icon, required this.label, required this.active, required this.onTap});
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? AppColors.slate900 : AppColors.slate500;
+    return Semantics(
+      button: true,
+      selected: active,
+      child: InkWell(
+        onTap: () {
+          if (!active) Haptics.select();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(Radii.pill),
+        child: Center(
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 15, color: color),
+            const SizedBox(width: 7),
+            Text(label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: color, letterSpacing: -0.1)),
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -659,18 +746,27 @@ class _ItemPicker extends StatelessWidget {
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.sm),
-            child: SizedBox(
-              height: 44,
+            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
+            child: Container(
+              height: 48,
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(Radii.pill), border: Border.all(color: AppColors.hairline), boxShadow: Shadows.card),
               child: TextField(
                 controller: searchController,
                 onChanged: onSearch,
+                textAlignVertical: TextAlignVertical.center,
+                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
                 decoration: InputDecoration(
                   hintText: 'Search ${catalog.itemCount} items',
+                  hintStyle: const TextStyle(color: AppColors.slate400, fontWeight: FontWeight.w500),
                   isDense: true,
-                  prefixIcon: const Icon(LucideIcons.search, size: 18),
-                  suffixIcon: search.isEmpty ? null : IconButton(icon: const Icon(LucideIcons.x, size: 16), onPressed: () { searchController.clear(); onSearch(''); }),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  prefixIcon: const Padding(padding: EdgeInsets.only(left: 6), child: Icon(LucideIcons.search, size: 18, color: AppColors.slate500)),
+                  prefixIconConstraints: const BoxConstraints(minWidth: 44),
+                  suffixIcon: search.isEmpty ? null : IconButton(icon: const Icon(LucideIcons.x, size: 16, color: AppColors.slate500), onPressed: () { searchController.clear(); onSearch(''); }),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
                 ),
               ),
             ),
@@ -687,18 +783,10 @@ class _ItemPicker extends StatelessWidget {
                 separatorBuilder: (_, __) => const SizedBox(width: 8),
                 itemBuilder: (_, i) {
                   if (i == cats.length) {
-                    return ActionChip(avatar: const Icon(LucideIcons.plus, size: 15), label: const Text('Custom'), onPressed: onCustomLine, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999), side: const BorderSide(color: AppColors.hairline)));
+                    return _CategoryChip(label: 'Custom', icon: LucideIcons.plus, active: false, onTap: onCustomLine);
                   }
                   final active = i == category.clamp(0, cats.length - 1);
-                  return ChoiceChip(
-                    label: Text('${cats[i].name} · ${cats[i].items.length}'),
-                    selected: active,
-                    onSelected: (_) => onCategory(i),
-                    selectedColor: AppColors.slate900,
-                    labelStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: active ? Colors.white : AppColors.slate700),
-                    side: BorderSide(color: active ? AppColors.slate900 : AppColors.hairline),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-                  );
+                  return _CategoryChip(label: cats[i].name, count: cats[i].items.length, active: active, onTap: () => onCategory(i));
                 },
               ),
             ),
@@ -706,9 +794,9 @@ class _ItemPicker extends StatelessWidget {
         if (searching && items.isEmpty)
           SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(Space.xl), child: Text('No item matches "$search".', textAlign: TextAlign.center, style: t.bodyMedium?.copyWith(color: AppColors.slate500)))),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, Space.md),
+          padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, Space.sm),
           sliver: SliverGrid(
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 180, mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 108),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 180, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: 124),
             delegate: SliverChildBuilderDelegate(
               (_, i) => _ItemTile(item: items[i], currency: currency, qty: qtyFor[items[i].id] ?? 0, onTap: () => onAdd(items[i]), index: i),
               childCount: items.length,
@@ -718,30 +806,84 @@ class _ItemPicker extends StatelessWidget {
         if (lines.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(Space.page, Space.sm, Space.page, Space.sm),
+              padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, Space.sm),
               child: Row(children: [
                 Text('Bill', style: t.titleMedium),
                 const SizedBox(width: 8),
-                Pill(Fmt.plural(lines.fold(0, (n, l) => n + l.qty), 'item'), small: true),
+                Pill(Fmt.plural(lines.fold(0, (n, l) => n + l.qty), 'item'), small: true, color: AppColors.infoSoft, textColor: AppColors.blueDeep),
               ]),
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.lg),
-            sliver: SliverList.separated(
-              itemCount: lines.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
-              itemBuilder: (_, i) => _LineRow(line: lines[i], currency: currency, onQty: (q) => onQty(i, q)),
+            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xl),
+            sliver: SliverToBoxAdapter(
+              child: SurfaceCard(
+                padding: EdgeInsets.zero,
+                child: Column(children: [
+                  for (var i = 0; i < lines.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, thickness: 1, color: AppColors.hairline, indent: Space.lg, endIndent: Space.lg),
+                    _LineRow(line: lines[i], currency: currency, onQty: (q) => onQty(i, q)),
+                  ],
+                ]),
+              ),
             ),
           ),
         ] else
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, Space.lg),
-              child: Text('Tap an item to add it. Tap again to add one more.', textAlign: TextAlign.center, style: t.bodySmall?.copyWith(color: AppColors.slate400)),
+              padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, Space.xl),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(Radii.md), border: Border.all(color: AppColors.hairline)),
+                child: Row(children: [
+                  const Icon(LucideIcons.mousePointerClick, size: 18, color: AppColors.slate400),
+                  const SizedBox(width: Space.md),
+                  Expanded(child: Text('Tap an item to add it. Tap again to add one more.', style: t.bodySmall?.copyWith(color: AppColors.slate500, fontWeight: FontWeight.w600))),
+                ]),
+              ),
             ),
           ),
       ],
+    );
+  }
+}
+
+class _CategoryChip extends StatelessWidget {
+  const _CategoryChip({required this.label, required this.active, required this.onTap, this.count, this.icon});
+  final String label;
+  final int? count;
+  final IconData? icon;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: active,
+      child: Material(
+        color: active ? AppColors.slate900 : Colors.white,
+        shape: StadiumBorder(side: BorderSide(color: active ? AppColors.slate900 : AppColors.hairline)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 12, 0),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (icon != null) ...[Icon(icon, size: 14, color: AppColors.slate600), const SizedBox(width: 6)],
+              Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: active ? Colors.white : AppColors.slate700)),
+              if (count != null) ...[
+                const SizedBox(width: 7),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(color: active ? Colors.white.withValues(alpha: 0.18) : AppColors.slate100, borderRadius: BorderRadius.circular(Radii.pill)),
+                  child: Text('$count', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: active ? Colors.white : AppColors.slate500)),
+                ),
+              ],
+            ]),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -769,29 +911,34 @@ class _ItemTile extends StatelessWidget {
             color: selected ? AppColors.infoSoft : Colors.white,
             borderRadius: BorderRadius.circular(Radii.lg),
             border: Border.all(color: selected ? AppColors.blue : AppColors.hairline, width: selected ? 1.5 : 1),
-            boxShadow: Shadows.card,
+            boxShadow: selected ? Shadows.raised : Shadows.card,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 item.image != null
-                    ? NetImage(url: item.image, width: 32, height: 32, radius: 10)
-                    : IconBox(item.type == 'service' ? LucideIcons.sparkles : LucideIcons.shoppingBag, size: 32, color: item.type == 'service' ? AppColors.purple : AppColors.blueDeep),
+                    ? NetImage(url: item.image, width: 40, height: 40, radius: 12)
+                    : IconBox(item.type == 'service' ? LucideIcons.sparkles : LucideIcons.shoppingBag, size: 40, radius: 12, color: item.type == 'service' ? AppColors.purple : AppColors.blueDeep),
                 const Spacer(),
                 if (selected)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(color: AppColors.blueDeep, borderRadius: BorderRadius.circular(999)),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(gradient: AppColors.brandGradient, borderRadius: BorderRadius.circular(Radii.pill)),
                     child: Text('×$qty', style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800)),
                   )
                 else
-                  const Icon(LucideIcons.plus, size: 16, color: AppColors.slate300),
+                  Container(
+                    width: 26,
+                    height: 26,
+                    decoration: const BoxDecoration(color: AppColors.slate100, shape: BoxShape.circle),
+                    child: const Icon(LucideIcons.plus, size: 14, color: AppColors.slate500),
+                  ),
               ]),
               const Spacer(),
-              Text(item.name, style: t.titleSmall?.copyWith(fontSize: 13.5, height: 1.15), maxLines: 2, overflow: TextOverflow.ellipsis),
-              const SizedBox(height: 2),
-              Text(item.price > 0 ? Fmt.money(item.price, currency: currency) : 'Price at counter', style: t.bodySmall?.copyWith(color: item.price > 0 ? AppColors.slate600 : AppColors.warning, fontWeight: FontWeight.w700)),
+              Text(item.name, style: t.titleSmall?.copyWith(fontSize: 13.5, height: 1.15, letterSpacing: -0.1), maxLines: 2, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 3),
+              Text(item.price > 0 ? Fmt.money(item.price, currency: currency) : 'Price at counter', style: t.bodySmall?.copyWith(color: item.price > 0 ? AppColors.slate900 : AppColors.warning, fontWeight: FontWeight.w800)),
             ],
           ),
         ),
@@ -809,17 +956,17 @@ class _LineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return SurfaceCard(
-      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-      shadow: false,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.md, Space.md),
       child: Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(line.name, style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 2),
           Text('${Fmt.money(line.price, currency: currency)} each', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
         ])),
         _QtyStepper(qty: line.qty, onChanged: onQty),
-        const SizedBox(width: 12),
-        SizedBox(width: 74, child: Text(Fmt.money(line.total, currency: currency), textAlign: TextAlign.right, style: t.titleSmall)),
+        const SizedBox(width: Space.md),
+        SizedBox(width: 74, child: Text(Fmt.money(line.total, currency: currency), textAlign: TextAlign.right, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800))),
       ]),
     );
   }
@@ -841,7 +988,7 @@ class _QtyStepper extends StatelessWidget {
           child: SizedBox(width: 32, height: 32, child: Icon(icon, size: 16, color: AppColors.slate800)),
         );
     return Container(
-      decoration: BoxDecoration(color: AppColors.slate100, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: AppColors.slate100, borderRadius: BorderRadius.circular(Radii.pill)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         btn(qty == 1 ? LucideIcons.trash2 : LucideIcons.minus, () => onChanged(qty - 1)),
         SizedBox(width: 28, child: Text('$qty', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14))),
@@ -866,20 +1013,25 @@ class _BillFooter extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     final s = summary;
     return Container(
-      decoration: BoxDecoration(color: Colors.white, border: const Border(top: BorderSide(color: AppColors.hairline)), boxShadow: [BoxShadow(color: AppColors.slate900.withValues(alpha: 0.06), blurRadius: 24, offset: const Offset(0, -8))]),
-      padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, Space.md),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.xl)),
+        boxShadow: [BoxShadow(color: AppColors.slate900.withValues(alpha: 0.08), blurRadius: 32, offset: const Offset(0, -10))],
+      ),
+      padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, Space.lg),
       child: SafeArea(
         top: false,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (s.hasTax) ...[
             _kv('Subtotal', Fmt.money(s.subtotal, currency: currency), t),
             for (final e in s.taxBreakdown) _kv('${e.$1.name} (${e.$1.percentLabel})', Fmt.money(e.$2, currency: currency), t),
-            const Divider(height: 12),
+            const Divider(height: Space.lg, color: AppColors.hairline),
           ],
-          Row(children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('TOTAL', style: t.labelSmall?.copyWith(color: AppColors.slate500, letterSpacing: 1.2, fontSize: 10)),
-              Text(Fmt.money(s.total, currency: currency), style: t.headlineSmall?.copyWith(fontSize: 26)),
+              Text('TOTAL', style: t.labelSmall?.copyWith(color: AppColors.slate500, letterSpacing: 1.4, fontSize: 10.5, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text(Fmt.money(s.total, currency: currency), style: t.headlineSmall?.copyWith(fontSize: 30, letterSpacing: -0.8, height: 1.05)),
             ])),
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
@@ -887,18 +1039,19 @@ class _BillFooter extends StatelessWidget {
                   ? (loading && s.total >= 1 ? const SizedBox(key: ValueKey('l'), width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const SizedBox.shrink())
                   : Container(
                       key: const ValueKey('p'),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(color: AppColors.successSoft, borderRadius: BorderRadius.circular(999)),
+                      margin: const EdgeInsets.only(bottom: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      decoration: BoxDecoration(color: AppColors.successSoft, borderRadius: BorderRadius.circular(Radii.pill), border: Border.all(color: AppColors.success.withValues(alpha: 0.18))),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         const Icon(LucideIcons.coins, size: 14, color: AppColors.success),
-                        const SizedBox(width: 5),
-                        Text('≈ ${Fmt.points(preview!.points)} pts', style: const TextStyle(color: AppColors.success, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                        const SizedBox(width: 6),
+                        Text('Earns ≈ ${Fmt.points(preview!.points)} pts', style: const TextStyle(color: AppColors.success, fontWeight: FontWeight.w800, fontSize: 12.5)),
                       ]),
                     ),
             ),
           ]),
-          const SizedBox(height: Space.md),
-          GradientButton(label: label, icon: LucideIcons.arrowRight, onPressed: onNext, height: 52),
+          const SizedBox(height: Space.lg),
+          GradientButton(label: label, icon: LucideIcons.arrowRight, onPressed: onNext, height: 54),
         ]),
       ),
     );
@@ -942,16 +1095,34 @@ class _CustomerStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return SurfaceCard(
-      shadow: false,
-      padding: const EdgeInsets.all(Space.md),
+      padding: const EdgeInsets.fromLTRB(Space.md, Space.md, Space.md, Space.md),
       child: Row(children: [
-        Avatar(name: customer.name, size: 40, radius: 12),
+        Avatar(name: customer.name, size: 44, radius: 14),
         const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(customer.name, style: t.titleSmall),
-          Text('${Fmt.maskPhone(customer.phone)} · ${Fmt.points(customer.points)} pts · ${customer.visitsText}', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
+          Text(customer.name, style: t.titleSmall?.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 3),
+          Row(children: [
+            Text(Fmt.maskPhone(customer.phone), style: t.bodySmall?.copyWith(color: AppColors.slate500, fontWeight: FontWeight.w600)),
+            const SizedBox(width: 8),
+            Pill('${Fmt.points(customer.points)} pts', icon: LucideIcons.coins, color: AppColors.successSoft, textColor: AppColors.success, small: true),
+            const SizedBox(width: 6),
+            Flexible(child: Text(customer.visitsText, style: t.bodySmall?.copyWith(color: AppColors.slate500), maxLines: 1, overflow: TextOverflow.ellipsis)),
+          ]),
         ])),
-        TextButton(onPressed: onChange, child: const Text('Change')),
+        const SizedBox(width: Space.sm),
+        OutlinedButton(
+          onPressed: onChange,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.slate700,
+            side: const BorderSide(color: AppColors.hairline),
+            shape: const StadiumBorder(),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            minimumSize: const Size(0, 36),
+            textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+          child: const Text('Change'),
+        ),
       ]),
     );
   }

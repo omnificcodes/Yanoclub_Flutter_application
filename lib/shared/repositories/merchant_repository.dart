@@ -393,6 +393,21 @@ class CustomerSummary {
   int get reviews => toInt(raw['reviews']);
   String get currency => toStr(raw['currency']) ?? '₹';
 
+  /// The customer as the counter knows them, for screens reached by a link
+  /// (notification, customer page) rather than from the customer list.
+  PosCustomer get asPosCustomer => PosCustomer(
+        id: toInt(customer['id']),
+        name: toStr(customer['name']) ?? 'Customer',
+        phone: toStr(customer['phone']),
+        countryCode: toStr(customer['country_code'])?.replaceAll('+', ''),
+        email: toStr(customer['email']),
+        points: toInt(points['total_earned']),
+        claimedPoints: toInt(points['redeemed']),
+        wallet: wallet,
+        totalSpent: salesTotal,
+        visits: salesCount,
+      );
+
   int get salesCount => toInt(sales['count']);
   double get salesTotal => toDouble(sales['total']) ?? 0;
   double get averageBill => toDouble(sales['average']) ?? 0;
