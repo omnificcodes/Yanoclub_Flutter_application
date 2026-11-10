@@ -380,9 +380,6 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
                   onChangeCustomer: _pickCustomer,
                   onNext: _billOk ? _next : null,
                   onRetryCatalog: () => ref.invalidate(merchantCatalogProvider),
-                  paymentOptions: _paymentOptions,
-                  payment: _payment,
-                  onPayment: (k) => setState(() => _paymentPick = k),
                 ),
               _Stage.customer => _CustomerStage(onPick: _pickCustomer, onScan: () async {
                   final c = await context.push<PosCustomer>('/merchant/scan?return=1');
@@ -467,14 +464,8 @@ class _BillStage extends StatefulWidget {
     required this.onChangeCustomer,
     required this.onNext,
     required this.onRetryCatalog,
-    required this.paymentOptions,
-    required this.payment,
-    required this.onPayment,
   });
 
-  final List<PaymentOption> paymentOptions;
-  final String? payment;
-  final ValueChanged<String> onPayment;
   final String currency;
   final _BillMode mode;
   final ValueChanged<_BillMode> onMode;
@@ -578,9 +569,6 @@ class _BillStageState extends State<_BillStage> {
           loading: widget.previewLoading,
           label: widget.customer == null ? 'Next: customer' : 'Review sale',
           onNext: widget.onNext,
-          paymentOptions: widget.paymentOptions,
-          payment: widget.payment,
-          onPayment: widget.onPayment,
         ),
       ],
     );
@@ -865,10 +853,7 @@ class _QtyStepper extends StatelessWidget {
 
 /// Sticky footer: subtotal / tax lines / total + reward preview + next button.
 class _BillFooter extends StatelessWidget {
-  const _BillFooter({required this.currency, required this.summary, required this.preview, required this.loading, required this.label, required this.onNext, this.paymentOptions = const [], this.payment, this.onPayment});
-  final List<PaymentOption> paymentOptions;
-  final String? payment;
-  final ValueChanged<String>? onPayment;
+  const _BillFooter({required this.currency, required this.summary, required this.preview, required this.loading, required this.label, required this.onNext});
   final String currency;
   final _BillSummary summary;
   final RewardPreview? preview;
@@ -886,11 +871,6 @@ class _BillFooter extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          // How the customer is paying: Cash unless the cashier picks another.
-          if (paymentOptions.isNotEmpty && onPayment != null) ...[
-            PaymentMethodPicker(options: paymentOptions, selected: payment, onChanged: onPayment!),
-            const SizedBox(height: Space.md),
-          ],
           if (s.hasTax) ...[
             _kv('Subtotal', Fmt.money(s.subtotal, currency: currency), t),
             for (final e in s.taxBreakdown) _kv('${e.$1.name} (${e.$1.percentLabel})', Fmt.money(e.$2, currency: currency), t),
@@ -1426,6 +1406,8 @@ class _ConfirmStage extends ConsumerWidget {
             ],
             const SizedBox(height: Space.lg),
             _ReceiptCard(summary: summary, currency: currency),
+            // How the customer is paying: Cash unless the cashier picks another. Chosen here,
+            // on the review step, so the bill screen stays about the items.
             if (paymentOptions.isNotEmpty) ...[
               const SizedBox(height: Space.md),
               SurfaceCard(

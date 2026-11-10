@@ -237,20 +237,22 @@ void main() {
       await tester.pumpWidget(UncontrolledProviderScope(container: container, child: MaterialApp(theme: AppTheme.light(), home: const NewSaleScreen(customerId: 9))));
       await tester.pumpAndSettle();
 
-      // The choice sits on the bill screen, above the total.
+      // The bill screen is about the items only; the choice is made on the review step.
+      expect(find.text('PAYMENT'), findsNothing);
+      await tester.tap(find.text('HATCHBACKS').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review sale'));
+      await tester.pumpAndSettle();
+
       expect(find.text('PAYMENT'), findsOneWidget);
       for (final label in ['Cash', 'UPI', 'Card', 'Pending']) {
         expect(find.text(label), findsOneWidget, reason: label);
       }
-
-      await tester.tap(find.text('HATCHBACKS').first);
-      await tester.pumpAndSettle();
+      expect(find.textContaining('pays later'), findsNothing, reason: 'Cash is selected by default');
       await tester.tap(find.text('Pending'));
-      await tester.pump();
-      await tester.tap(find.text('Review sale'));
       await tester.pumpAndSettle();
 
-      // Review: still changeable, and it says what "pending" means.
+      // It says what "pending" means.
       expect(find.textContaining('pays later'), findsOneWidget);
       await tester.tap(find.text('Confirm & add points'));
       await tester.pumpAndSettle();
@@ -280,11 +282,11 @@ void main() {
       await tester.pumpWidget(UncontrolledProviderScope(container: container, child: MaterialApp(theme: AppTheme.light(), home: const NewSaleScreen(customerId: 9))));
       await tester.pumpAndSettle();
 
-      expect(find.text('PAYMENT'), findsNothing);
       await tester.tap(find.text('HATCHBACKS').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Review sale'));
       await tester.pumpAndSettle();
+      expect(find.text('PAYMENT'), findsNothing);
       await tester.tap(find.text('Confirm & add points'));
       await tester.pumpAndSettle();
       expect(repo.soldWith, isNull);
