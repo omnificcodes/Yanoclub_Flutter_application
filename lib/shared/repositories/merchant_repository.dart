@@ -288,7 +288,10 @@ class OrderDetails {
 }
 
 class MerchantTransaction {
-  const MerchantTransaction({this.payment, this.paymentSettledAt, required this.id, required this.amount, this.pointsEarned, required this.processed, this.invoiceNo, this.source, this.staffName, this.customerId, this.customerName, this.customerPhone, this.createdAt, this.order, this.saleFields = const [], this.discount});
+  const MerchantTransaction({this.payment, this.paymentSettledAt, required this.id, required this.amount, this.pointsEarned, required this.processed, this.invoiceNo, this.source, this.staffName, this.customerId, this.customerName, this.customerPhone, this.customerDial, this.createdAt, this.order, this.saleFields = const [], this.discount});
+
+  /// The customer's number with country code, digits only, for Call / WhatsApp. [customerPhone] stays masked.
+  final String? customerDial;
   final OrderDetails? order;
 
   /// Discount given at the counter; [amount] is what the customer paid. Null when none.
@@ -330,6 +333,7 @@ class MerchantTransaction {
       customerId: c == null ? null : toInt(c['id']),
       customerName: c == null ? null : toStr(c['name']),
       customerPhone: c == null ? null : toStr(c['phone']),
+      customerDial: c == null ? null : toStr(c['dial']),
       createdAt: Fmt.parseDate(j['created_at']),
       order: j['order'] is Map ? OrderDetails.fromJson(mapOf(j['order'])) : null,
       saleFields: parseSaleFieldValues(j['sale_fields']),

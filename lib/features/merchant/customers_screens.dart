@@ -21,6 +21,7 @@ import '../auth/session_controller.dart';
 import '../discovery/discovery_widgets.dart';
 import '../stamp_cards/stamp_card_widgets.dart';
 import 'industry.dart';
+import 'contact_actions.dart';
 import 'customer_insights.dart';
 import 'merchant_providers.dart';
 
@@ -303,6 +304,8 @@ class _CustomerRow extends ConsumerWidget {
           Text(c.name, style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
           Text(Fmt.maskPhone(c.phone), style: t.bodySmall?.copyWith(color: AppColors.slate500)),
         ])),
+        ContactActions(phone: c.phone, countryCode: c.countryCode, size: 34),
+        const SizedBox(width: Space.md),
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Text(Fmt.points(c.points), style: t.titleSmall?.copyWith(color: AppColors.blueDeep)),
           Text('points', style: t.bodySmall?.copyWith(color: AppColors.slate400, fontSize: 11)),
@@ -404,6 +407,7 @@ class _MerchantCustomerDetailScreenState extends ConsumerState<MerchantCustomerD
                         Text(Fmt.maskPhone(recent.phone), style: t.bodySmall?.copyWith(color: Colors.white70)),
                         if (recent.visits != null) Text(recent.visitsText, style: t.bodySmall?.copyWith(color: Colors.white70)),
                         if (c.expiredPoints > 0) Text('${Fmt.points(c.expiredPoints)} expired', style: t.bodySmall?.copyWith(color: Colors.white70)),
+                        Padding(padding: const EdgeInsets.only(top: Space.sm), child: ContactActions(phone: recent.phone, countryCode: recent.countryCode, size: 36, onDark: true)),
                       ]),
                   ]),
                 ),

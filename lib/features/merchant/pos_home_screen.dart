@@ -116,46 +116,45 @@ class PosHomeScreen extends ConsumerWidget {
                       const SizedBox(width: Space.md),
                       Expanded(child: _QuickAction(index: 3, icon: LucideIcons.gift, label: 'Redeem', color: AppColors.voucherRed, onTap: () => context.go('/merchant/customers'))),
                     ]),
+                    // Everything below lives in this one sheet: separate slivers left hairline
+                    // gaps where the dark page showed through between the sections.
+                    if (recent.isNotEmpty) ...[
+                      const SectionHeader(title: 'Served recently', padding: EdgeInsets.only(top: Space.xxl, bottom: Space.md)),
+                      SizedBox(
+                        height: 92,
+                        // Bleeds to the screen edges so the row scrolls under the page margin.
+                        child: OverflowBox(
+                          maxWidth: MediaQuery.sizeOf(context).width,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            clipBehavior: Clip.none,
+                            padding: const EdgeInsets.symmetric(horizontal: Space.page),
+                            itemCount: recent.length,
+                            separatorBuilder: (_, __) => const SizedBox(width: Space.md),
+                            itemBuilder: (_, i) => _RecentChip(c: recent[i]),
+                          ),
+                        ),
+                      ),
+                    ],
+                    SectionHeader(title: 'Recent sales', actionLabel: 'All', onAction: () => context.go('/merchant/transactions'), padding: const EdgeInsets.only(top: Space.xxl, bottom: Space.md)),
+                    tx.when(
+                      loading: () => const SkeletonList(count: 3, height: 72, padding: EdgeInsets.zero),
+                      error: (e, _) => InlineError(error: e, onRetry: () => ref.invalidate(merchantTransactionsProvider)),
+                      data: (p) => p.items.isEmpty
+                          ? const EmptyState(icon: LucideIcons.receipt, title: 'No sales yet', message: 'Tap New sale to record your first bill.', compact: true)
+                          : Column(children: [
+                              for (var i = 0; i < p.items.length.clamp(0, 6); i++)
+                                Padding(padding: const EdgeInsets.only(bottom: Space.md), child: FadeSlideIn(index: i + 4, child: TransactionTile(tx: p.items[i], currency: p.currency))),
+                            ]),
+                    ),
+                    // Room for the floating tab bar.
+                    const SizedBox(height: 110),
                   ],
                 ),
               ),
             ),
-            if (recent.isNotEmpty) ...[
-              SliverToBoxAdapter(
-                child: Container(color: AppColors.background, child: const SectionHeader(title: 'Served recently', padding: EdgeInsets.fromLTRB(Space.page, Space.xxl, Space.page, Space.sm))),
-              ),
-              SliverToBoxAdapter(
-                child: Container(
-                  color: AppColors.background,
-                  height: 96,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: Space.page),
-                    itemCount: recent.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: Space.sm),
-                    itemBuilder: (_, i) => _RecentChip(c: recent[i]),
-                  ),
-                ),
-              ),
-            ],
-            SliverToBoxAdapter(child: Container(color: AppColors.background, child: SectionHeader(title: 'Recent sales', actionLabel: 'All', onAction: () => context.go('/merchant/transactions')))),
-            tx.when(
-              loading: () => SliverToBoxAdapter(child: Container(color: AppColors.background, child: const SkeletonList(count: 3, height: 72, padding: EdgeInsets.symmetric(horizontal: Space.page)))),
-              error: (e, _) => SliverToBoxAdapter(child: Container(color: AppColors.background, padding: const EdgeInsets.symmetric(horizontal: Space.page), child: InlineError(error: e, onRetry: () => ref.invalidate(merchantTransactionsProvider)))),
-              data: (p) => p.items.isEmpty
-                  ? SliverToBoxAdapter(child: Container(color: AppColors.background, child: const EmptyState(icon: LucideIcons.receipt, title: 'No sales yet', message: 'Tap New sale to record your first bill.', compact: true)))
-                  : SliverToBoxAdapter(
-                      child: Container(
-                        color: AppColors.background,
-                        padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 0),
-                        child: Column(children: [
-                          for (var i = 0; i < p.items.length.clamp(0, 6); i++)
-                            Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: FadeSlideIn(index: i + 4, child: TransactionTile(tx: p.items[i], currency: p.currency))),
-                        ]),
-                      ),
-                    ),
-            ),
-            SliverFillRemaining(hasScrollBody: false, child: Container(color: AppColors.background, height: 110)),
+            // On a tall screen the sheet runs to the bottom; 1px overlap so no line shows at the join.
+            SliverFillRemaining(hasScrollBody: false, child: Transform.translate(offset: const Offset(0, -1), child: Container(color: AppColors.background))),
           ],
         ),
       ),
@@ -200,12 +199,15 @@ class _RecentChip extends StatelessWidget {
     return SurfaceCard(
       padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
       onTap: () => context.push('/merchant/customers/${c.id}'),
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Avatar(name: c.name, size: 30, radius: 10),
-        const SizedBox(height: 6),
-        Text(c.name.split(' ').first, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-        Text('${Fmt.points(c.points)} pts', style: const TextStyle(color: AppColors.slate500, fontSize: 11)),
-      ]),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 64, maxWidth: 120),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Avatar(name: c.name, size: 32, radius: 10),
+          const SizedBox(height: 8),
+          Text(c.name.split(' ').first, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, height: 1.2)),
+          Text('${Fmt.points(c.points)} pts', style: const TextStyle(color: AppColors.slate500, fontSize: 11, height: 1.3)),
+        ]),
+      ),
     );
   }
 }

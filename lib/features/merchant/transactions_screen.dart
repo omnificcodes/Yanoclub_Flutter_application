@@ -14,6 +14,7 @@ import '../../core/widgets/states.dart';
 import '../../shared/repositories/merchant_repository.dart';
 import '../auth/session_controller.dart';
 import '../discovery/discovery_widgets.dart';
+import 'contact_actions.dart';
 import 'merchant_providers.dart';
 import 'payment_methods.dart';
 import 'sale_fields_form.dart';
@@ -32,11 +33,17 @@ class TransactionTile extends StatelessWidget {
     return SurfaceCard(
       padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.md),
       onTap: tx.customerId == null ? null : () => context.push('/merchant/customers/${tx.customerId}'),
-      child: Row(children: [
+      // Top-aligned: a row with a vehicle chip and items is tall, and the name, amount and avatar should still line up.
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Avatar(name: tx.customerName, size: 40, radius: 12),
         const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(tx.customerName ?? 'Customer', style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+          // Name, with Call and WhatsApp beside it to reach the customer straight from the sale.
+          Row(children: [
+            Expanded(child: Text(tx.customerName ?? 'Customer', style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
+            ContactActions(dial: tx.customerDial, size: 28),
+          ]),
+          const SizedBox(height: 2),
           Text([if (tx.customerPhone != null) tx.customerPhone!, Fmt.dateTime(tx.createdAt), if (tx.staffName != null) tx.staffName!].join(' · '), style: t.bodySmall?.copyWith(color: AppColors.slate500), maxLines: 1, overflow: TextOverflow.ellipsis),
           if (tx.hasDiscount)
             Padding(padding: const EdgeInsets.only(top: 3), child: Text('${Fmt.money(tx.discount, currency: currency)} discount given', style: t.bodySmall?.copyWith(color: AppColors.slate500, fontWeight: FontWeight.w600))),
@@ -53,14 +60,16 @@ class TransactionTile extends StatelessWidget {
               ),
             ),
         ])),
+        const SizedBox(width: Space.sm),
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Text(Fmt.money(tx.amount, currency: currency), style: t.titleSmall),
+          const SizedBox(height: 2),
           // Older rows (before points_earned existed) have no figure to show.
           tx.pointsEarned != null
               ? Text('+${Fmt.points(tx.pointsEarned)} pts', style: t.bodySmall?.copyWith(color: AppColors.success, fontWeight: FontWeight.w700))
               : (tx.processed ? const SizedBox.shrink() : const Pill('Points pending', color: AppColors.slate100, textColor: AppColors.slate600, small: true)),
           // How it was paid. Sales from before payment tracking show nothing.
-          if (tx.payment != null) Padding(padding: EdgeInsets.only(top: onPayment == null ? 4 : 0), child: PaymentPill(option: tx.payment!, onTap: onPayment)),
+          if (tx.payment != null) Padding(padding: EdgeInsets.only(top: onPayment == null ? 6 : 0), child: PaymentPill(option: tx.payment!, onTap: onPayment)),
         ]),
       ]),
     );
