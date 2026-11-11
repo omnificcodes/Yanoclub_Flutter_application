@@ -40,8 +40,7 @@ class NavItem {
 }
 
 /// Docked bottom bar in the standard pattern: a flat surface with a hairline on
-/// top, a small pill that slides in behind the active icon, and the label
-/// underneath. Content still scrolls underneath (Scaffold.extendBody) so screens
+/// top, and one filled rounded shape behind the active tab's icon and label. Content still scrolls underneath (Scaffold.extendBody) so screens
 /// keep their bottom padding.
 class FloatingNavBar extends StatelessWidget {
   const FloatingNavBar({super.key, required this.index, required this.onTap, required this.items, this.dark = false});
@@ -70,7 +69,7 @@ class FloatingNavBar extends StatelessWidget {
         child: SizedBox(
           height: height,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+            padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
             child: Row(
               children: [
                 for (var i = 0; i < items.length; i++)
@@ -86,27 +85,24 @@ class FloatingNavBar extends StatelessWidget {
                           Haptics.select();
                           onTap(i);
                         },
-                        child: Column(
+                        // The active tab is one filled shape holding both the icon and its label.
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          margin: EdgeInsets.symmetric(horizontal: items.length > 4 ? 3 : 8),
+                          decoration: BoxDecoration(color: i == index ? activeBg : activeBg.withValues(alpha: 0), borderRadius: BorderRadius.circular(14)),
+                          child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.min,
                             children: [
                               Stack(
                                 clipBehavior: Clip.none,
                                 alignment: Alignment.center,
                                 children: [
-                                  // The pill grows in behind the active icon only; the label stays on the bar.
-                                  AnimatedContainer(
-                                    duration: const Duration(milliseconds: 220),
-                                    curve: Curves.easeOutCubic,
-                                    width: i == index ? 56 : 30,
-                                    height: 30,
-                                    decoration: BoxDecoration(color: i == index ? activeBg : activeBg.withValues(alpha: 0), borderRadius: BorderRadius.circular(15)),
-                                  ),
                                   Icon(items[i].icon, size: 22, color: i == index ? active : inactive),
                                   if (items[i].badge > 0)
                                     Positioned(
-                                      right: 4,
-                                      top: -3,
+                                      right: -10,
+                                      top: -5,
                                       child: Container(
                                         constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
                                         padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -128,6 +124,7 @@ class FloatingNavBar extends StatelessWidget {
                               ),
                             ],
                           ),
+                        ),
                       ),
                     ),
                   ),
