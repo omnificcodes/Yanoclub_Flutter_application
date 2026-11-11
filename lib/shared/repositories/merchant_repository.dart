@@ -27,6 +27,18 @@ class PosCustomer {
 
   String get visitsText => visits == null ? 'visits unknown' : Fmt.plural(visits!, 'visit');
 
+  /// The shape [PosCustomer.fromJson] reads, for a bill held on this phone.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'total_rewards': points,
+        'claimed_rewards': claimedPoints,
+        'total_wallet': wallet,
+        'total_spent': totalSpent,
+        if (visits != null) 'total_visits': visits,
+        'user': {'phone': phone, 'country_code': countryCode, 'email': email},
+      };
+
   factory PosCustomer.fromJson(Map<String, dynamic> j) {
     final u = mapOf(j['user']);
     return PosCustomer(
@@ -182,8 +194,11 @@ List<SaleFieldValue> parseSaleFieldValues(dynamic v) => listOfMaps(v)
     .toList();
 
 class Catalog {
-  const Catalog({required this.currency, this.taxPercent, required this.taxEnabled, required this.categories, this.taxLines = const [], this.saleFields = const [], this.paymentMethods = const [], this.defaultPayment});
+  const Catalog({required this.currency, this.taxPercent, required this.taxEnabled, required this.categories, this.taxLines = const [], this.saleFields = const [], this.paymentMethods = const [], this.defaultPayment, this.discountEnabled = false});
   final String currency;
+
+  /// The server can store a discount given at the counter. False on older servers: the sale screen then offers none.
+  final bool discountEnabled;
   final double? taxPercent;
   final bool taxEnabled;
   final List<CatalogCategory> categories;
@@ -217,6 +232,7 @@ class Catalog {
         saleFields: listOfMaps(d['sale_fields']).map(SaleField.fromJson).where((f) => f.key.isNotEmpty).toList(),
         paymentMethods: PaymentOption.listFrom(d['payment_methods']),
         defaultPayment: toStr(d['default_payment_method']),
+        discountEnabled: toBool(d['discount_enabled']),
         categories: listOfMaps(d['categories'])
             .map((c) => CatalogCategory(id: c['id'] == null ? null : toInt(c['id']), name: toStr(c['name']) ?? 'Items', items: listOfMaps(c['items']).map(CatalogItem.fromJson).toList()))
             .toList(),
@@ -250,6 +266,7 @@ class BillLine {
   double get total => price * qty;
   BillLine copyWith({int? qty}) => BillLine(itemId: itemId, name: name, price: price, qty: qty ?? this.qty);
   Map<String, dynamic> toJson() => {'id': itemId, 'name': name, 'price': price, 'qty': qty};
+  factory BillLine.fromJson(Map<String, dynamic> j) => BillLine(itemId: j['id'] == null ? null : toInt(j['id']), name: toStr(j['name']) ?? '', price: toDouble(j['price']) ?? 0, qty: toInt(j['qty'], 1));
 }
 
 class OrderDetails {
@@ -271,8 +288,12 @@ class OrderDetails {
 }
 
 class MerchantTransaction {
-  const MerchantTransaction({this.payment, this.paymentSettledAt, required this.id, required this.amount, this.pointsEarned, required this.processed, this.invoiceNo, this.source, this.staffName, this.customerId, this.customerName, this.customerPhone, this.createdAt, this.order, this.saleFields = const []});
+  const MerchantTransaction({this.payment, this.paymentSettledAt, required this.id, required this.amount, this.pointsEarned, required this.processed, this.invoiceNo, this.source, this.staffName, this.customerId, this.customerName, this.customerPhone, this.createdAt, this.order, this.saleFields = const [], this.discount});
   final OrderDetails? order;
+
+  /// Discount given at the counter; [amount] is what the customer paid. Null when none.
+  final double? discount;
+  bool get hasDiscount => (discount ?? 0) > 0;
 
   /// Industry details captured with the sale (e.g. vehicle number).
   final List<SaleFieldValue> saleFields;
@@ -300,6 +321,7 @@ class MerchantTransaction {
     return MerchantTransaction(
       id: toInt(j['id']),
       amount: toDouble(j['purchased_amount']) ?? 0,
+      discount: toDouble(j['discount_amount']),
       pointsEarned: j['points_earned'] == null ? null : toInt(j['points_earned']),
       processed: toBool(j['rewards_processed']),
       invoiceNo: toStr(j['invoice_no']),
@@ -495,6 +517,17 @@ class MerchantRepository {
   Future<CustomerSummary> customerSummary(int customerId) async =>
       CustomerSummary.fromJson(mapOf((await _api.get('/mobile/merchant/customers/$customerId/summary', query: {'key': key}))['data']));
 
+  /// Sale field values this customer gave before, newest first, keyed by [SaleField.key]
+  /// (the vehicle numbers of a customer with several cars). Empty on older servers.
+  Future<Map<String, List<String>>> customerSaleFieldValues(int customerId) async {
+    final d = (await _api.get('/mobile/merchant/customers/$customerId/sale-fields', query: {'key': key}))['data'];
+    if (d is! Map) return const {};
+    return {
+      for (final e in d.entries)
+        if (e.value is List) e.key.toString(): [for (final v in e.value as List) if (v != null && v.toString().trim().isNotEmpty) v.toString()],
+    };
+  }
+
   Future<Map<String, dynamic>> recentActivity(int customerId) async =>
       mapOf((await _api.get('/customer/recent-activity', query: {'key': key, 'customer_id': customerId}))['data']);
 
@@ -524,10 +557,13 @@ class MerchantRepository {
     Map<String, String> extraFields = const {},
     // How it was paid (cash | upi | card | pending). Null on servers that do not offer the choice.
     String? paymentMethod,
+    // Discount given at the counter. [amount] is what the customer pays, after it.
+    double? discountAmount,
   }) async {
     final extras = {for (final e in extraFields.entries) if (e.value.trim().isNotEmpty) e.key: e.value.trim()};
     final r = await _api.post('/store-purchase', data: {
       if (paymentMethod != null && paymentMethod.isNotEmpty) 'payment_method': paymentMethod,
+      if (discountAmount != null && discountAmount > 0) 'discount_amount': discountAmount,
       if (extras.isNotEmpty) 'extra_fields': extras,
       if (stampSelection) 'stamp_selection': true,
       if (stampSelection && stampCardId != null) 'stamp_card_id': stampCardId,

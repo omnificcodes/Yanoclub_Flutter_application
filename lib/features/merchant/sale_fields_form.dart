@@ -11,7 +11,11 @@ import '../../shared/repositories/merchant_repository.dart';
 /// Renders nothing when the shop's industry has none. Values are reported up
 /// through [onChanged] on every keystroke, keyed by [SaleField.key].
 class SaleFieldsForm extends StatefulWidget {
-  const SaleFieldsForm({super.key, required this.fields, required this.values, required this.onChanged, this.showErrors = false});
+  const SaleFieldsForm({super.key, required this.fields, required this.values, required this.onChanged, this.showErrors = false, this.suggestions = const {}});
+
+  /// Values this customer gave before, keyed by [SaleField.key]: shown as chips under the
+  /// field, one tap fills it (a customer with several vehicles).
+  final Map<String, List<String>> suggestions;
   final List<SaleField> fields;
   final Map<String, String> values;
   final void Function(String key, String value) onChanged;
@@ -30,6 +34,24 @@ class _SaleFieldsFormState extends State<SaleFieldsForm> {
   final Map<String, TextEditingController> _ctrls = {};
 
   TextEditingController _ctrl(SaleField f) => _ctrls.putIfAbsent(f.key, () => TextEditingController(text: widget.values[f.key] ?? ''));
+
+  /// Values changed from outside (a held bill resumed, a new sale started): show them.
+  @override
+  void didUpdateWidget(SaleFieldsForm old) {
+    super.didUpdateWidget(old);
+    for (final e in _ctrls.entries) {
+      final v = widget.values[e.key] ?? '';
+      if (e.value.text != v) e.value.value = TextEditingValue(text: v, selection: TextSelection.collapsed(offset: v.length));
+    }
+  }
+
+  void _pick(SaleField f, String value) {
+    Haptics.select();
+    _ctrl(f).value = TextEditingValue(text: value, selection: TextSelection.collapsed(offset: value.length));
+    widget.onChanged(f.key, value);
+  }
+
+  static String _norm(String v) => v.replaceAll(RegExp(r'[\s\-]+'), '').toUpperCase();
 
   @override
   void dispose() {
@@ -55,7 +77,7 @@ class _SaleFieldsFormState extends State<SaleFieldsForm> {
         children: [
           Text('Sale details', style: t.titleSmall),
           const SizedBox(height: Space.sm),
-          for (final f in widget.fields)
+          for (final f in widget.fields) ...[
             Padding(
               padding: const EdgeInsets.only(bottom: Space.sm),
               child: f.type == 'select'
@@ -82,6 +104,45 @@ class _SaleFieldsFormState extends State<SaleFieldsForm> {
                       onChanged: (v) => widget.onChanged(f.key, v),
                     ),
             ),
+            if (f.type != 'select' && (widget.suggestions[f.key] ?? const []).isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: Space.sm),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('Used before', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.slate500, fontWeight: FontWeight.w600)),
+                    for (final s in widget.suggestions[f.key]!)
+                      Builder(builder: (_) {
+                        final on = _norm(widget.values[f.key] ?? '') == _norm(s);
+                        return Semantics(
+                          button: true,
+                          selected: on,
+                          label: '${f.label} $s',
+                          child: Material(
+                            color: on ? AppColors.infoSoft : Colors.white,
+                            shape: StadiumBorder(side: BorderSide(color: on ? AppColors.blueDeep : AppColors.hairline, width: on ? 1.4 : 1)),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              key: ValueKey('sale-field-${f.key}-suggest-$s'),
+                              onTap: () => _pick(f, s),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  Icon(on ? LucideIcons.check : _icon(f), size: 14, color: on ? AppColors.blueDeep : AppColors.slate500),
+                                  const SizedBox(width: 6),
+                                  Text(s, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: on ? AppColors.blueDeep : AppColors.slate700, letterSpacing: 0.3)),
+                                ]),
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+              ),
+          ],
         ],
       ),
     );

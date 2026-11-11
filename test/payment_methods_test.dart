@@ -105,6 +105,7 @@ class _Repo extends MerchantRepository {
     int? stampCardId,
     Map<String, String> extraFields = const {},
     String? paymentMethod,
+    double? discountAmount,
   }) async {
     soldWith = paymentMethod;
     calls.add('sale:$amount:${paymentMethod ?? '-'}');

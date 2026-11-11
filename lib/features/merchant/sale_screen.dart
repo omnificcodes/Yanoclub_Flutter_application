@@ -20,6 +20,7 @@ import '../../shared/models/loyalty.dart';
 import '../../shared/repositories/merchant_repository.dart';
 import '../auth/session_controller.dart';
 import 'customers_screens.dart';
+import 'held_sales.dart';
 import 'industry.dart';
 import 'merchant_providers.dart';
 import 'payment_methods.dart';
@@ -97,11 +98,103 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
   List<TaxLine> get _taxLines => _mode == _BillMode.items ? (_catalog?.effectiveTaxLines ?? const []) : const [];
   List<(TaxLine, double)> get _taxBreakdown => [for (final l in _taxLines) (l, double.parse((_subtotal * l.percent / 100).toStringAsFixed(2)))];
   double get _taxAmount => double.parse(_taxBreakdown.fold(0.0, (s, e) => s + e.$2).toStringAsFixed(2));
-  double get _total => double.parse((_subtotal + _taxAmount).toStringAsFixed(2));
+  /// The bill before any discount.
+  double get _gross => double.parse((_subtotal + _taxAmount).toStringAsFixed(2));
+
+  // Discount given at the counter (bill 550, customer pays 500). Never more than leaves 1 to pay.
+  double _discountPick = 0;
+  bool get _discountEnabled => _catalog?.discountEnabled ?? false;
+  double get _discount => !_discountEnabled || _gross < 2 ? 0 : _discountPick.clamp(0, _gross - 1).toDouble();
+
+  /// What the customer pays: the amount recorded for the sale, and what earns points.
+  double get _total => double.parse((_gross - _discount).toStringAsFixed(2));
   bool get _billOk => _total >= 1;
+  bool get _billStarted => _mode == _BillMode.items ? _lines.isNotEmpty : _subtotal > 0;
   List<BillLine> get _itemsForSubmit => _mode == _BillMode.items ? List.unmodifiable(_lines) : const [];
 
-  _BillSummary get _summary => _BillSummary(subtotal: _subtotal, taxBreakdown: _taxBreakdown, taxAmount: _taxAmount, total: _total, lines: _itemsForSubmit);
+  _BillSummary get _summary => _BillSummary(subtotal: _subtotal, taxBreakdown: _taxBreakdown, taxAmount: _taxAmount, total: _total, lines: _itemsForSubmit, discount: _discount);
+
+  // ── Bills on hold ────────────────────────────────────────────────────────
+  // Bumped whenever the bill is replaced from outside the inputs (resume, hold), so the
+  // amount field and the sale fields rebuild with the new values.
+  int _billEpoch = 0;
+
+  /// What a held bill comes to with today's tax rate.
+  double _heldTotal(HeldSale h) {
+    final taxPercent = h.itemsMode ? (_catalog?.effectiveTaxLines ?? const <TaxLine>[]).fold<double>(0.0, (s, l) => s + l.percent) : 0.0;
+    final gross = h.subtotal + h.subtotal * taxPercent / 100;
+    return double.parse((gross - h.discount.clamp(0, gross)).toStringAsFixed(2));
+  }
+
+  HeldSale _snapshot() => HeldSale(
+        id: const Uuid().v4(),
+        heldAt: DateTime.now(),
+        itemsMode: _mode == _BillMode.items,
+        amountText: _amountText,
+        lines: List.of(_lines),
+        customer: _customer,
+        saleFields: {for (final e in _saleFieldValues.entries) if (e.value.trim().isNotEmpty) e.key: e.value.trim()},
+        discount: _discount,
+        payment: _paymentPick,
+        staffId: _staffId,
+        idempotencyKey: _idempotencyKey,
+      );
+
+  /// Park the current bill and start a clean one for the next customer.
+  void _hold() {
+    if (!_billStarted || _submitting) return;
+    if (!ref.read(heldSalesProvider.notifier).hold(_snapshot())) {
+      showToast(context, 'You already have ${HeldSales.maxHeld} bills on hold. Finish or remove one first.', error: true);
+      return;
+    }
+    Haptics.select();
+    // No toast: it would sit on the Next button. The "bills on hold" bar that appears is the confirmation.
+    _reset();
+  }
+
+  Future<void> _openHeld() async {
+    final currency = ref.read(sessionProvider).value?.merchant?.currency ?? '₹';
+    final picked = await showAppSheet<HeldSale>(context, child: HeldSalesSheet(currency: currency, totalOf: _heldTotal));
+    if (picked == null || !mounted) return;
+    // The bill being built is not lost: it takes the resumed one's place on hold.
+    final current = _billStarted ? _snapshot() : null;
+    final held = ref.read(heldSalesProvider.notifier);
+    held.remove(picked.id);
+    if (current != null) held.hold(current);
+    setState(() {
+      _mode = picked.itemsMode ? _BillMode.items : _BillMode.amount;
+      _amountText = picked.amountText;
+      _lines
+        ..clear()
+        ..addAll(picked.lines);
+      _customer = picked.customer;
+      _saleFieldValues
+        ..clear()
+        ..addAll(picked.saleFields);
+      _discountPick = picked.discount;
+      _paymentPick = picked.payment;
+      _staffId = picked.staffId;
+      _idempotencyKey = picked.idempotencyKey;
+      _stampCard = null;
+      _cashback = null;
+      _voucher = null;
+      _error = null;
+      _result = null;
+      _extraResults.clear();
+      _showSaleFieldErrors = false;
+      _stage = _Stage.bill;
+      _billEpoch++;
+    });
+    _refreshPreview();
+  }
+
+  Future<void> _editDiscount() async {
+    final currency = ref.read(sessionProvider).value?.merchant?.currency ?? '₹';
+    final picked = await showAppSheet<double>(context, child: _DiscountSheet(currency: currency, gross: _gross, current: _discount));
+    if (picked == null || !mounted) return;
+    setState(() => _discountPick = picked);
+    _refreshPreview();
+  }
 
   @override
   void initState() {
@@ -240,6 +333,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
         customerId: _customer!.id,
         extraFields: Map.of(_saleFieldValues),
         paymentMethod: _payment,
+        discountAmount: _discount > 0 ? _discount : null,
         // The owner's on-screen pick is the only card stamped (none when nothing is picked).
         stampSelection: true,
         stampCardId: _stampCard == null ? null : toInt(_stampCard!['id']),
@@ -346,6 +440,8 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
         _saleFieldValues.clear();
         _showSaleFieldErrors = false;
         _paymentPick = null; // every new sale starts on the default again
+        _discountPick = 0;
+        _billEpoch++;
       });
 
   @override
@@ -354,6 +450,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
     final currency = m?.currency ?? '₹';
     final catalog = ref.watch(merchantCatalogProvider);
     final summary = _summary;
+    final heldCount = ref.watch(heldSalesProvider).length;
 
     return PopScope(
       canPop: _stage == _Stage.bill || _stage == _Stage.done,
@@ -372,22 +469,56 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
             onPressed: () => _stage == _Stage.bill || _stage == _Stage.done ? context.pop() : setState(() => _stage = _Stage.bill),
           ),
           actions: [
+            // Bills on hold: park this one for a customer who stepped away, or pick one back up.
+            if ((_stage == _Stage.bill || _stage == _Stage.confirm) && _billStarted)
+              TextButton.icon(
+                key: const ValueKey('hold-bill'),
+                onPressed: _submitting ? null : _hold,
+                style: TextButton.styleFrom(foregroundColor: AppColors.slate700, padding: const EdgeInsets.symmetric(horizontal: 10), shape: const StadiumBorder()),
+                icon: const Icon(LucideIcons.pause, size: 15),
+                label: const Text('Hold'),
+              ),
             if (_stage == _Stage.bill && _mode == _BillMode.items && _lines.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(right: Space.sm),
-                child: TextButton.icon(
+                child: IconButton(
+                  tooltip: 'Clear the bill',
                   onPressed: () { setState(_lines.clear); _refreshPreview(); },
-                  style: TextButton.styleFrom(foregroundColor: AppColors.slate600, padding: const EdgeInsets.symmetric(horizontal: 12), shape: const StadiumBorder()),
-                  icon: const Icon(LucideIcons.eraser, size: 15),
-                  label: const Text('Clear'),
+                  icon: const Icon(LucideIcons.eraser, size: 18, color: AppColors.slate600),
                 ),
               ),
           ],
         ),
-        body: AnimatedSwitcher(
+        body: Column(children: [
+          // Bills waiting for their customer: one tap to pick one back up.
+          if (_stage == _Stage.bill && heldCount > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.sm),
+              child: Material(
+                color: AppColors.infoSoft,
+                borderRadius: BorderRadius.circular(Radii.md),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const ValueKey('held-bills'),
+                  onTap: _openHeld,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: 10),
+                    child: Row(children: [
+                      const Icon(LucideIcons.pause, size: 16, color: AppColors.blueDeep),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text('${Fmt.plural(heldCount, 'bill')} on hold', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.blueDeep))),
+                      const Text('View', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.blueDeep)),
+                      const SizedBox(width: 2),
+                      const Icon(LucideIcons.chevronRight, size: 16, color: AppColors.blueDeep),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          Expanded(child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 220),
           child: KeyedSubtree(
-            key: ValueKey(_stage),
+            key: ValueKey('${_stage.name}-$_billEpoch'),
             child: switch (_stage) {
               _Stage.bill => _BillStage(
                   currency: currency,
@@ -441,6 +572,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
                   paymentOptions: _paymentOptions,
                   payment: _payment,
                   onPayment: (k) => setState(() => _paymentPick = k),
+                  onDiscount: _discountEnabled && _gross >= 2 ? _editDiscount : null,
                 ),
               _Stage.done => _DoneStage(
                   currency: currency,
@@ -456,7 +588,8 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
                 ),
             },
           ),
-        ),
+        )),
+        ]),
       ),
     );
   }
@@ -464,7 +597,14 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
 
 /// Immutable snapshot of the bill for the confirm and result screens.
 class _BillSummary {
-  const _BillSummary({required this.subtotal, required this.taxBreakdown, required this.taxAmount, required this.total, required this.lines});
+  const _BillSummary({required this.subtotal, required this.taxBreakdown, required this.taxAmount, required this.total, required this.lines, this.discount = 0});
+
+  /// Discount given at the counter; [total] is already after it.
+  final double discount;
+  bool get hasDiscount => discount > 0;
+
+  /// The bill before the discount.
+  double get gross => double.parse((total + discount).toStringAsFixed(2));
   final double subtotal;
   final List<(TaxLine, double)> taxBreakdown;
   final double taxAmount;
@@ -1102,12 +1242,11 @@ class _CustomerStrip extends StatelessWidget {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(customer.name, style: t.titleSmall?.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 3),
-          Row(children: [
+          // Wraps on a narrow phone or with large text instead of overflowing.
+          Wrap(spacing: 8, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text(Fmt.maskPhone(customer.phone), style: t.bodySmall?.copyWith(color: AppColors.slate500, fontWeight: FontWeight.w600)),
-            const SizedBox(width: 8),
             Pill('${Fmt.points(customer.points)} pts', icon: LucideIcons.coins, color: AppColors.successSoft, textColor: AppColors.success, small: true),
-            const SizedBox(width: 6),
-            Flexible(child: Text(customer.visitsText, style: t.bodySmall?.copyWith(color: AppColors.slate500), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            Text(customer.visitsText, style: t.bodySmall?.copyWith(color: AppColors.slate500), maxLines: 1, overflow: TextOverflow.ellipsis),
           ]),
         ])),
         const SizedBox(width: Space.sm),
@@ -1173,7 +1312,10 @@ class _BigChoice extends StatelessWidget {
 
 /// Itemised receipt block shared by confirm and result.
 class _ReceiptCard extends StatelessWidget {
-  const _ReceiptCard({required this.summary, required this.currency});
+  const _ReceiptCard({required this.summary, required this.currency, this.onDiscount});
+
+  /// Set on the confirm step, where a discount can be added or changed.
+  final VoidCallback? onDiscount;
   final _BillSummary summary;
   final String currency;
   @override
@@ -1201,7 +1343,34 @@ class _ReceiptCard extends StatelessWidget {
           ],
           const SizedBox(height: 6),
         ],
-        Row(children: [Text('Total', style: t.titleMedium), const Spacer(), Text(Fmt.money(s.total, currency: currency), style: t.titleLarge)]),
+        if (s.hasDiscount) ...[
+          Row(children: [Text('Bill', style: t.bodyMedium?.copyWith(color: AppColors.slate500)), const Spacer(), Text(Fmt.money(s.gross, currency: currency), style: t.bodyMedium)]),
+          const SizedBox(height: 4),
+          Row(children: [
+            Text('Discount', style: t.bodyMedium?.copyWith(color: AppColors.success, fontWeight: FontWeight.w600)),
+            const Spacer(),
+            Text('− ${Fmt.money(s.discount, currency: currency)}', style: t.bodyMedium?.copyWith(color: AppColors.success, fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: 6),
+        ],
+        Row(children: [Text(s.hasDiscount ? 'To pay' : 'Total', style: t.titleMedium), const Spacer(), Text(Fmt.money(s.total, currency: currency), style: t.titleLarge)]),
+        if (onDiscount != null) ...[
+          const Divider(height: 20, color: AppColors.hairline),
+          InkWell(
+            key: const ValueKey('discount-row'),
+            onTap: onDiscount,
+            borderRadius: BorderRadius.circular(Radii.sm),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(children: [
+                Icon(LucideIcons.badgePercent, size: 17, color: s.hasDiscount ? AppColors.success : AppColors.blueDeep),
+                const SizedBox(width: 8),
+                Expanded(child: Text(s.hasDiscount ? 'Discount of ${Fmt.money(s.discount, currency: currency)} given' : 'Give a discount', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700, color: s.hasDiscount ? AppColors.slate800 : AppColors.blueDeep))),
+                Text(s.hasDiscount ? 'Change' : 'Add', style: t.bodySmall?.copyWith(fontWeight: FontWeight.w700, color: AppColors.blueDeep)),
+              ]),
+            ),
+          ),
+        ],
       ]),
     );
   }
@@ -1535,7 +1704,11 @@ class _ConfirmStage extends ConsumerWidget {
     required this.paymentOptions,
     required this.payment,
     required this.onPayment,
+    this.onDiscount,
   });
+
+  /// Opens the discount sheet; null when the server cannot store a discount.
+  final VoidCallback? onDiscount;
   final List<PaymentOption> paymentOptions;
   final String? payment;
   final ValueChanged<String> onPayment;
@@ -1573,10 +1746,10 @@ class _ConfirmStage extends ConsumerWidget {
             _CustomerStrip(customer: customer, onChange: onChangeCustomer),
             if (saleFields.isNotEmpty) ...[
               const SizedBox(height: Space.md),
-              SaleFieldsForm(fields: saleFields, values: saleFieldValues, onChanged: onSaleField, showErrors: showSaleFieldErrors),
+              SaleFieldsForm(fields: saleFields, values: saleFieldValues, onChanged: onSaleField, showErrors: showSaleFieldErrors, suggestions: ref.watch(merchantCustomerSaleFieldsProvider(customer.id)).value ?? const {}),
             ],
             const SizedBox(height: Space.lg),
-            _ReceiptCard(summary: summary, currency: currency),
+            _ReceiptCard(summary: summary, currency: currency, onDiscount: onDiscount),
             // How the customer is paying: Cash unless the cashier picks another. Chosen here,
             // on the review step, so the bill screen stays about the items.
             if (paymentOptions.isNotEmpty) ...[
@@ -1686,7 +1859,12 @@ class _DoneStage extends StatelessWidget {
             SurfaceCard(
               child: Column(children: [
                 _kv('Customer', customer.name, t),
-                _kv('Bill', Fmt.money(result.amount ?? summary.total, currency: currency), t),
+                if (summary.hasDiscount && !result.duplicate) ...[
+                  _kv('Bill', Fmt.money(summary.gross, currency: currency), t),
+                  _kv('Discount', '− ${Fmt.money(summary.discount, currency: currency)}', t),
+                  _kv('Paid', Fmt.money(result.amount ?? summary.total, currency: currency), t),
+                ] else
+                  _kv('Bill', Fmt.money(result.amount ?? summary.total, currency: currency), t),
                 // A retried sale keeps the method it was first saved with, so nothing is claimed for a duplicate.
                 if (payment != null && !result.duplicate) _kv('Payment', payment!.pending ? 'Pending' : payment!.label, t),
                 _kv('Points added', '+${Fmt.points(result.pointsEarned)}', t, highlight: true),
@@ -1745,4 +1923,92 @@ class _DoneStage extends StatelessWidget {
 List<_ExtraResult?> _rowsFor(List<_ExtraResult> extras, String kind) {
   final rows = extras.where((e) => e.kind == kind).toList();
   return rows.isEmpty ? const [null] : rows;
+}
+
+/// Discount for this bill: type what you take off, or what the customer pays instead.
+/// Pops with the discount (0 removes it).
+class _DiscountSheet extends StatefulWidget {
+  const _DiscountSheet({required this.currency, required this.gross, required this.current});
+  final String currency;
+  final double gross;
+  final double current;
+  @override
+  State<_DiscountSheet> createState() => _DiscountSheetState();
+}
+
+class _DiscountSheetState extends State<_DiscountSheet> {
+  static String _plain(double v) => v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(2);
+
+  late final _off = TextEditingController(text: widget.current > 0 ? _plain(widget.current) : '');
+  late final _pays = TextEditingController(text: widget.current > 0 ? _plain(widget.gross - widget.current) : '');
+
+  /// The most that can come off: the customer still pays at least 1.
+  double get _max => double.parse((widget.gross - 1).toStringAsFixed(2));
+  double get _value => double.tryParse(_off.text) ?? 0;
+  bool get _tooMuch => _value > _max;
+
+  void _fromOff(String v) {
+    final d = double.tryParse(v);
+    _pays.text = d == null || d <= 0 || d > _max ? '' : _plain(double.parse((widget.gross - d).toStringAsFixed(2)));
+    setState(() {});
+  }
+
+  void _fromPays(String v) {
+    final p = double.tryParse(v);
+    _off.text = p == null || p < 1 || p >= widget.gross ? '' : _plain(double.parse((widget.gross - p).toStringAsFixed(2)));
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _off.dispose();
+    _pays.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final money = [FilteringTextInputFormatter.allow(RegExp(r'^\d{0,7}(\.\d{0,2})?$'))];
+    final ok = _value > 0 && !_tooMuch;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(padding: const EdgeInsets.only(top: Space.sm, bottom: 2), child: Text('Discount', style: t.headlineSmall)),
+      Text('Bill ${Fmt.money(widget.gross, currency: widget.currency)}. Points are added on what the customer pays.', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
+      const SizedBox(height: Space.lg),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: TextField(
+            key: const ValueKey('discount-amount'),
+            controller: _off,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: money,
+            decoration: InputDecoration(labelText: 'Discount', prefixText: '${widget.currency} ', errorText: _tooMuch ? 'Max ${_plain(_max)}' : null),
+            onChanged: _fromOff,
+          ),
+        ),
+        const SizedBox(width: Space.md),
+        Expanded(
+          child: TextField(
+            key: const ValueKey('discount-pays'),
+            controller: _pays,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: money,
+            decoration: InputDecoration(labelText: 'Customer pays', prefixText: '${widget.currency} '),
+            onChanged: _fromPays,
+          ),
+        ),
+      ]),
+      const SizedBox(height: Space.xl),
+      GradientButton(
+        label: ok ? 'Give ${Fmt.money(_value, currency: widget.currency)} discount' : 'Give discount',
+        onPressed: ok ? () => closeAppSheet(context, double.parse(_value.toStringAsFixed(2))) : null,
+      ),
+      if (widget.current > 0)
+        Padding(
+          padding: const EdgeInsets.only(top: Space.sm),
+          child: TextButton(key: const ValueKey('discount-remove'), onPressed: () => closeAppSheet(context, 0.0), child: const Text('Remove discount')),
+        ),
+    ]);
+  }
 }

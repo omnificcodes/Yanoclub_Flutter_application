@@ -21,6 +21,14 @@ final merchantProfileDetailsProvider = FutureProvider<Map<String, dynamic>>((ref
 final merchantClaimablesProvider = FutureProvider.family<Claimables, int>((ref, customerId) => merchantRepo(ref).claimables(customerId));
 final merchantCustomerStampsProvider = FutureProvider.family<List<CustomerStampCard>, int>((ref, customerId) => merchantRepo(ref).customerStampCards(customerId));
 final merchantCustomerActivityProvider = FutureProvider.family<Map<String, dynamic>, int>((ref, customerId) => merchantRepo(ref).recentActivity(customerId));
+/// Sale field values a customer used before (their vehicle numbers). A failure just means no suggestions.
+final merchantCustomerSaleFieldsProvider = FutureProvider.family<Map<String, List<String>>, int>((ref, customerId) async {
+  try {
+    return await merchantRepo(ref).customerSaleFieldValues(customerId);
+  } catch (_) {
+    return const {};
+  }
+});
 final merchantCustomerSummaryProvider = FutureProvider.family<CustomerSummary, int>((ref, customerId) => merchantRepo(ref).customerSummary(customerId));
 
 /// How the shop takes online orders (the Orders tab's settings screen).
@@ -58,6 +66,7 @@ void registerMerchantPrivateProviders() {
     merchantClaimablesProvider,
     merchantCustomerStampsProvider,
     merchantCustomerActivityProvider,
+    merchantCustomerSaleFieldsProvider,
     recentCustomersProvider,
   ]);
 }
@@ -68,6 +77,7 @@ void refreshAfterSale(WidgetRef ref, int customerId) {
   ref.invalidate(merchantClaimablesProvider(customerId));
   ref.invalidate(merchantCustomerStampsProvider(customerId));
   ref.invalidate(merchantCustomerActivityProvider(customerId));
+  ref.invalidate(merchantCustomerSaleFieldsProvider(customerId));
   ref.invalidate(merchantCustomerSummaryProvider(customerId));
 }
 
