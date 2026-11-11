@@ -145,6 +145,8 @@ class _MerchantOrdersScreenState extends ConsumerState<MerchantOrdersScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        // Opened from the Shop tab: back returns there.
+        leading: IconButton(tooltip: 'Back to Shop', icon: const Icon(LucideIcons.arrowLeft), onPressed: () => context.go('/merchant/shop')),
         title: const Text('Orders'),
         actions: [
           if (ordering?.enabled == true && ordering?.pageUrl != null)

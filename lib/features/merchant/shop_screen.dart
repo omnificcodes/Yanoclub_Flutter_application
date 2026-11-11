@@ -15,6 +15,7 @@ import '../../core/widgets/states.dart';
 import '../auth/session_controller.dart';
 import 'industry.dart';
 import 'merchant_providers.dart';
+import 'order_alerts.dart';
 import 'tax_sheet.dart';
 import '../../shared/repositories/merchant_repository.dart';
 
@@ -30,6 +31,7 @@ class MerchantShopScreen extends ConsumerWidget {
     final t = Theme.of(context).textTheme;
     if (m == null) return const SizedBox.shrink();
     final industry = IndustryTheme.of(m.category);
+    final newOrders = ref.watch(orderPulseProvider.select((s) => s.pending));
 
     return Scaffold(
       appBar: AppBar(title: const Text('Shop')),
@@ -55,7 +57,33 @@ class MerchantShopScreen extends ConsumerWidget {
                 ])),
               ]),
             ),
-            const SizedBox(height: Space.lg),
+            const SizedBox(height: Space.md),
+            // Orders and Rewards: opened from here rather than from the bottom bar.
+            Row(children: [
+              Expanded(
+                child: _ShopShortcut(
+                  key: const ValueKey('shop-orders'),
+                  icon: LucideIcons.shoppingBag,
+                  color: AppColors.blueDeep,
+                  title: 'Orders',
+                  subtitle: newOrders > 0 ? '$newOrders new' : 'Online orders & bookings',
+                  badge: newOrders,
+                  onTap: () => context.go('/merchant/orders'),
+                ),
+              ),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: _ShopShortcut(
+                  key: const ValueKey('shop-rewards'),
+                  icon: LucideIcons.gift,
+                  color: AppColors.purple,
+                  title: 'Rewards',
+                  subtitle: 'Stamp cards, vouchers, cashback',
+                  onTap: () => context.go('/merchant/rewards'),
+                ),
+              ),
+            ]),
+            const SizedBox(height: Space.md),
             dash.when(
               loading: () => const SkeletonCard(height: 100),
               error: (e, _) => InlineError(error: e, onRetry: () => ref.invalidate(merchantDashboardProvider)),
@@ -228,5 +256,56 @@ Future<void> _pickIndustry(BuildContext context, WidgetRef ref, IndustryTheme cu
     if (context.mounted) showToast(context, 'Your POS is now set up for ${picked.label.toLowerCase()}.');
   } on ApiException catch (e) {
     if (context.mounted) showToast(context, e.message, error: true);
+  }
+}
+/// A large tile on the Shop tab that opens a section (Orders, Rewards).
+class _ShopShortcut extends StatelessWidget {
+  const _ShopShortcut({super.key, required this.icon, required this.color, required this.title, required this.subtitle, required this.onTap, this.badge = 0});
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  /// A count on the icon (new orders); nothing when zero.
+  final int badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      label: '$title, $subtitle',
+      excludeSemantics: true,
+      child: SurfaceCard(
+        onTap: onTap,
+        padding: const EdgeInsets.all(Space.md),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Stack(clipBehavior: Clip.none, children: [
+              IconBox(icon, color: color, size: 40, radius: 12),
+              if (badge > 0)
+                Positioned(
+                  right: -6,
+                  top: -6,
+                  child: Container(
+                    constraints: const BoxConstraints(minWidth: 19, minHeight: 19),
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: AppColors.voucherRed, borderRadius: BorderRadius.circular(999), border: Border.all(color: Colors.white, width: 1.5)),
+                    child: Text(badge > 99 ? '99+' : '$badge', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, height: 1.1)),
+                  ),
+                ),
+            ]),
+            const Spacer(),
+            const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
+          ]),
+          const SizedBox(height: Space.md),
+          Text(title, style: t.titleSmall?.copyWith(fontSize: 15)),
+          const SizedBox(height: 2),
+          Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.bodySmall?.copyWith(color: badge > 0 ? AppColors.voucherRed : AppColors.slate500, fontWeight: badge > 0 ? FontWeight.w700 : FontWeight.w500, height: 1.25)),
+        ]),
+      ),
+    );
   }
 }

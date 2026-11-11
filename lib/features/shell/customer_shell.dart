@@ -39,9 +39,10 @@ class NavItem {
   final int badge;
 }
 
-/// Docked bottom bar: solid surface, rounded top corners, one small standard
-/// shadow, and a tinted pill behind the active tab. Content still scrolls
-/// underneath (Scaffold.extendBody) so screens keep their bottom padding.
+/// Docked bottom bar in the standard pattern: a flat surface with a hairline on
+/// top, a small pill that slides in behind the active icon, and the label
+/// underneath. Content still scrolls underneath (Scaffold.extendBody) so screens
+/// keep their bottom padding.
 class FloatingNavBar extends StatelessWidget {
   const FloatingNavBar({super.key, required this.index, required this.onTap, required this.items, this.dark = false});
   final int index;
@@ -54,23 +55,22 @@ class FloatingNavBar extends StatelessWidget {
     final bg = dark ? const Color(0xFF111827) : Colors.white;
     final inactive = dark ? Colors.white60 : AppColors.slate500;
     final active = dark ? Colors.white : AppColors.blueDeep;
-    final activeBg = dark ? Colors.white.withValues(alpha: 0.12) : const Color(0xFFE4F2FD);
+    final activeBg = dark ? Colors.white.withValues(alpha: 0.14) : const Color(0xFFE4F2FD);
     // Grow with large accessibility fonts instead of clipping the labels.
     final textScale = MediaQuery.textScalerOf(context).scale(1);
     final height = 64 + (textScale - 1).clamp(0.0, 1.0) * 26;
     return Container(
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
         border: Border(top: BorderSide(color: dark ? Colors.white10 : AppColors.hairline)),
-        boxShadow: [BoxShadow(color: const Color(0xFF0F172A).withValues(alpha: dark ? 0.35 : 0.08), blurRadius: 16, offset: const Offset(0, -4))],
+        boxShadow: [BoxShadow(color: const Color(0xFF0F172A).withValues(alpha: dark ? 0.22 : 0.05), blurRadius: 12, offset: const Offset(0, -2))],
       ),
       child: SafeArea(
         top: false,
         child: SizedBox(
           height: height,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
             child: Row(
               children: [
                 for (var i = 0; i < items.length; i++)
@@ -86,27 +86,27 @@ class FloatingNavBar extends StatelessWidget {
                           Haptics.select();
                           onTap(i);
                         },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOutCubic,
-                          // Six tabs (merchant bar) sit a little closer together.
-                          margin: EdgeInsets.symmetric(horizontal: items.length > 5 ? 1.5 : 4),
-                          decoration: BoxDecoration(
-                            color: i == index ? activeBg : Colors.transparent,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Column(
+                        child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Stack(
                                 clipBehavior: Clip.none,
+                                alignment: Alignment.center,
                                 children: [
+                                  // The pill grows in behind the active icon only; the label stays on the bar.
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 220),
+                                    curve: Curves.easeOutCubic,
+                                    width: i == index ? 56 : 30,
+                                    height: 30,
+                                    decoration: BoxDecoration(color: i == index ? activeBg : activeBg.withValues(alpha: 0), borderRadius: BorderRadius.circular(15)),
+                                  ),
                                   Icon(items[i].icon, size: 22, color: i == index ? active : inactive),
                                   if (items[i].badge > 0)
                                     Positioned(
-                                      right: -9,
-                                      top: -5,
+                                      right: 4,
+                                      top: -3,
                                       child: Container(
                                         constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
                                         padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -123,12 +123,11 @@ class FloatingNavBar extends StatelessWidget {
                                 padding: const EdgeInsets.symmetric(horizontal: 2),
                                 child: FittedBox(
                                   fit: BoxFit.scaleDown,
-                                  child: Text(items[i].label, maxLines: 1, style: TextStyle(fontSize: 11, fontWeight: i == index ? FontWeight.w800 : FontWeight.w600, letterSpacing: 0.1, color: i == index ? active : inactive)),
+                                  child: Text(items[i].label, maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: i == index ? FontWeight.w700 : FontWeight.w600, letterSpacing: 0.1, color: i == index ? active : inactive)),
                                 ),
                               ),
                             ],
                           ),
-                        ),
                       ),
                     ),
                   ),

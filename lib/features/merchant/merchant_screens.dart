@@ -27,8 +27,20 @@ class MerchantShell extends ConsumerStatefulWidget {
   const MerchantShell({super.key, required this.shell});
   final StatefulNavigationShell shell;
 
-  /// Position of the Orders tab in the bar (and its branch in the router).
+  /// Router branches (see app/router.dart). Orders and Rewards keep their own branch and URL,
+  /// but are opened from the Shop tab instead of having a place in the bar.
   static const ordersTab = 1;
+  static const rewardsTab = 3;
+  static const shopTab = 5;
+
+  /// The branches that have a tab in the bar, in bar order: POS, Customers, Sales, Shop.
+  static const barBranches = [0, 2, 4, shopTab];
+
+  /// Which tab is lit for a branch: Orders and Rewards belong to Shop.
+  static int barIndexFor(int branch) {
+    final i = barBranches.indexOf(branch);
+    return i >= 0 ? i : barBranches.indexOf(shopTab);
+  }
 
   @override
   ConsumerState<MerchantShell> createState() => _MerchantShellState();
@@ -79,15 +91,17 @@ class _MerchantShellState extends ConsumerState<MerchantShell> with WidgetsBindi
       extendBody: true,
       bottomNavigationBar: FloatingNavBar(
         dark: true,
-        index: shell.currentIndex,
-        onTap: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        index: MerchantShell.barIndexFor(shell.currentIndex),
+        onTap: (i) {
+          final branch = MerchantShell.barBranches[i];
+          shell.goBranch(branch, initialLocation: branch == shell.currentIndex);
+        },
         items: [
           const NavItem(LucideIcons.layoutGrid, 'POS'),
-          NavItem(LucideIcons.shoppingBag, 'Orders', badge: pending),
           const NavItem(LucideIcons.users, 'Customers'),
-          const NavItem(LucideIcons.gift, 'Rewards'),
           const NavItem(LucideIcons.receipt, 'Sales'),
-          const NavItem(LucideIcons.store, 'Shop'),
+          // New online orders are counted here: Orders lives inside Shop.
+          NavItem(LucideIcons.store, 'Shop', badge: pending),
         ],
       ),
     );

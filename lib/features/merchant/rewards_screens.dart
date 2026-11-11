@@ -37,7 +37,11 @@ class _MerchantRewardsScreenState extends ConsumerState<MerchantRewardsScreen> {
     final t = Theme.of(context).textTheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Rewards')),
+      appBar: AppBar(
+        // Opened from the Shop tab: back returns there.
+        leading: IconButton(tooltip: 'Back to Shop', icon: const Icon(LucideIcons.arrowLeft), onPressed: () => context.go('/merchant/shop')),
+        title: const Text('Rewards'),
+      ),
       floatingActionButton: canManage
           ? Padding(padding: const EdgeInsets.only(bottom: 84), child: FloatingActionButton.extended(
               backgroundColor: AppColors.slate900,

@@ -9,6 +9,7 @@ import 'package:yanoclub_flutter/features/auth/session_controller.dart';
 import 'package:yanoclub_flutter/features/customer/my_orders_screen.dart';
 import 'package:yanoclub_flutter/features/discovery/discovery_providers.dart';
 import 'package:yanoclub_flutter/features/discovery/shop_detail_screen.dart';
+import 'package:yanoclub_flutter/features/merchant/merchant_screens.dart' show MerchantShell;
 import 'package:yanoclub_flutter/features/merchant/order_alerts.dart';
 import 'package:yanoclub_flutter/features/merchant/order_settings_screen.dart';
 import 'package:yanoclub_flutter/features/merchant/orders_screen.dart';
@@ -316,20 +317,24 @@ void main() {
       expect(c.read(orderPulseProvider).alert, isNull);
     });
 
-    testWidgets('six merchant tabs with an order badge fit a narrow phone at 1.3x text', (tester) async {
+    test('the bar has four tabs; Orders and Rewards light up Shop', () {
+      expect(MerchantShell.barBranches, [0, 2, 4, 5]);
+      expect([for (var b = 0; b < 6; b++) MerchantShell.barIndexFor(b)], [0, 3, 1, 3, 2, 3], reason: 'POS, Orders→Shop, Customers, Rewards→Shop, Sales, Shop');
+      expect(MerchantShell.barBranches[MerchantShell.barIndexFor(MerchantShell.ordersTab)], MerchantShell.shopTab);
+    });
+
+    testWidgets('the merchant bar with a new-orders badge on Shop fits a narrow phone at 1.3x text', (tester) async {
       _phone(tester, size: const Size(320, 700));
       await tester.pumpWidget(MediaQuery(
         data: const MediaQueryData(size: Size(320, 700), textScaler: TextScaler.linear(1.3)),
         child: MaterialApp(
           theme: AppTheme.light(),
           home: Scaffold(
-            bottomNavigationBar: FloatingNavBar(dark: true, index: 1, onTap: (_) {}, items: const [
+            bottomNavigationBar: FloatingNavBar(dark: true, index: 3, onTap: (_) {}, items: const [
               NavItem(LucideIcons.layoutGrid, 'POS'),
-              NavItem(LucideIcons.shoppingBag, 'Orders', badge: 12),
               NavItem(LucideIcons.users, 'Customers'),
-              NavItem(LucideIcons.gift, 'Rewards'),
               NavItem(LucideIcons.receipt, 'Sales'),
-              NavItem(LucideIcons.store, 'Shop'),
+              NavItem(LucideIcons.store, 'Shop', badge: 12),
             ]),
           ),
         ),
@@ -338,7 +343,8 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('12'), findsOneWidget);
       expect(find.text('Customers'), findsOneWidget);
-      expect(find.bySemanticsLabel('Orders, 12 new'), findsOneWidget);
+      expect(find.bySemanticsLabel('Shop, 12 new'), findsOneWidget);
+      expect(find.text('Orders'), findsNothing);
     });
   });
 
