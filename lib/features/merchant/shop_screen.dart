@@ -158,6 +158,13 @@ class MerchantShopScreen extends ConsumerWidget {
                         onTap: () => context.push('/merchant/products'),
                       ),
                       ListTile(
+                        leading: const Icon(LucideIcons.history, size: 20),
+                        title: const Text('Activity log', style: TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: const Text('Every sale, edit, setting change and sign-in: who, when, from where', style: TextStyle(color: AppColors.slate500, fontSize: 12)),
+                        trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
+                        onTap: () => context.push('/merchant/activity'),
+                      ),
+                      ListTile(
                         leading: const Icon(LucideIcons.store, size: 20),
                         title: const Text('Preview my shop page', style: TextStyle(fontWeight: FontWeight.w600)),
                         trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),

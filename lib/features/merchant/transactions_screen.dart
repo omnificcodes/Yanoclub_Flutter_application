@@ -15,17 +15,21 @@ import '../../shared/repositories/merchant_repository.dart';
 import '../auth/session_controller.dart';
 import '../discovery/discovery_widgets.dart';
 import 'contact_actions.dart';
+import 'edit_sale_sheet.dart';
 import 'merchant_providers.dart';
 import 'payment_methods.dart';
 import 'sale_fields_form.dart';
 
 class TransactionTile extends StatelessWidget {
-  const TransactionTile({super.key, required this.tx, required this.currency, this.onPayment});
+  const TransactionTile({super.key, required this.tx, required this.currency, this.onPayment, this.onEdit});
   final MerchantTransaction tx;
   final String currency;
 
   /// Tap on the payment badge: mark a pending sale as paid, or correct the method.
   final VoidCallback? onPayment;
+
+  /// The pencil: correct the amount, vehicle number, discount or payment.
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -42,6 +46,25 @@ class TransactionTile extends StatelessWidget {
           Row(children: [
             Expanded(child: Text(tx.customerName ?? 'Customer', style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
             ContactActions(dial: tx.customerDial, size: 28),
+            if (onEdit != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Semantics(
+                  button: true,
+                  label: 'Edit sale',
+                  child: InkWell(
+                    key: ValueKey('edit-sale-${tx.id}'),
+                    onTap: onEdit,
+                    borderRadius: BorderRadius.circular(Radii.pill),
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: const BoxDecoration(color: AppColors.slate100, shape: BoxShape.circle),
+                      child: const Icon(LucideIcons.pencil, size: 13, color: AppColors.slate600),
+                    ),
+                  ),
+                ),
+              ),
           ]),
           const SizedBox(height: 2),
           Text([if (tx.customerPhone != null) tx.customerPhone!, Fmt.dateTime(tx.createdAt), if (tx.staffName != null) tx.staffName!].join(' · '), style: t.bodySmall?.copyWith(color: AppColors.slate500), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -155,6 +178,20 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
     _load();
   }
 
+  /// Correct a recorded sale (amount, vehicle number, discount, payment).
+  Future<void> _editSale(MerchantTransaction tx, String currency) async {
+    final catalog = ref.read(merchantCatalogProvider).value ?? await ref.read(merchantRepositoryProvider)!.catalog().catchError((_) => const Catalog(currency: '₹', taxEnabled: false, categories: []));
+    if (!mounted) return;
+    final updated = await showEditSaleSheet(context, ref, tx: tx, currency: currency, catalog: catalog, paymentMethods: _page?.paymentMethods ?? const []);
+    if (updated == null || !mounted) return;
+    showToast(context, 'Sale updated.');
+    ref.invalidate(merchantTransactionsProvider);
+    if (tx.customerId != null) ref.invalidate(merchantCustomerSummaryProvider(tx.customerId!));
+    final i = _items.indexWhere((x) => x.id == updated.id);
+    if (i >= 0) setState(() => _items[i] = updated);
+    await _load(silent: true);
+  }
+
   /// Mark a pending sale as paid, or correct how a sale was paid.
   Future<void> _changePayment(MerchantTransaction tx, String currency) async {
     final p = _page;
@@ -222,7 +259,7 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
                             itemCount: _items.length + (_more ? 1 : 0),
                             separatorBuilder: (_, __) => const SizedBox(height: Space.sm),
                             itemBuilder: (_, i) => i < _items.length
-                                ? TransactionTile(tx: _items[i], currency: currency, onPayment: _page!.tracksPayments ? () => _changePayment(_items[i], currency) : null)
+                                ? TransactionTile(tx: _items[i], currency: currency, onPayment: _page!.tracksPayments ? () => _changePayment(_items[i], currency) : null, onEdit: () => _editSale(_items[i], currency))
                                 : const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2))),
                           ),
           ),

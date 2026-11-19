@@ -2,11 +2,13 @@ import 'package:dio/dio.dart';
 
 import '../../core/network/api_client.dart';
 import '../../core/utils/format.dart';
+import '../models/activity.dart';
 import '../models/loyalty.dart';
 import '../models/payment.dart';
 import '../models/shop.dart';
 import '../models/shop_order.dart';
 
+export '../models/activity.dart';
 export '../models/payment.dart';
 
 /// A customer as the counter sees them (per-business balance).
@@ -627,6 +629,27 @@ class MerchantRepository {
   Future<({MerchantTransaction sale, String message})> setSalePayment(int saleId, String paymentMethod) async {
     final r = await _api.post('/mobile/merchant/transactions/$saleId/payment', data: {'key': key, 'payment_method': paymentMethod});
     return (sale: MerchantTransaction.fromJson(mapOf(r['data'])), message: toStr(r['message']) ?? 'Payment updated.');
+  }
+
+  /// Correct a recorded sale. [changes] holds only what differs: `purchased_amount`,
+  /// `discount_amount`, `extra_fields` (map), `payment_method`. Points are not recalculated.
+  Future<({MerchantTransaction sale, String message})> updateSale(int saleId, Map<String, dynamic> changes) async {
+    final r = await _api.post('/mobile/merchant/transactions/$saleId', data: {'key': key, ...changes});
+    return (sale: MerchantTransaction.fromJson(mapOf(r['data'])), message: toStr(r['message']) ?? 'Sale updated.');
+  }
+
+  /// The shop's activity trail (owner only; staff get a 403 from the server).
+  Future<ActivityPage> activity({int page = 1, String? q, String? group, int? actorId, String? from, String? to}) async {
+    final r = await _api.get('/mobile/merchant/activity', query: {
+      'key': key,
+      'page': page,
+      if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+      if (group != null && group.isNotEmpty) 'group': group,
+      if (actorId != null) 'actor_id': actorId,
+      if (from != null) 'from': from,
+      if (to != null) 'to': to,
+    });
+    return ActivityPage.fromJson(r);
   }
 
   Future<List<Map<String, dynamic>>> staff() async => listOfMaps((await _api.get('/get-staff', query: {'key': key}))['data']);

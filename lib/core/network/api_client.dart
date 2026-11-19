@@ -22,7 +22,7 @@ class ApiClient {
       connectTimeout: AppConfig.connectTimeout,
       receiveTimeout: AppConfig.receiveTimeout,
       sendTimeout: AppConfig.receiveTimeout,
-      headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+      headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-YanoClub-Client': 'app/${AppConfig.clientVersion}'},
       validateStatus: (_) => true,
     ));
     _dio.interceptors.add(InterceptorsWrapper(onRequest: _onRequest, onResponse: _onResponse));

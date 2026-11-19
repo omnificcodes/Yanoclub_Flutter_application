@@ -22,6 +22,9 @@ class AppConfig {
 
   static String get apiRoot => '${apiBaseUrl.replaceAll(RegExp(r'/+$'), '')}/api';
 
+  /// Sent as `X-YanoClub-Client: app/<version>`; the server's activity log attributes actions to the app with it.
+  static const String clientVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
+
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 25);
 
