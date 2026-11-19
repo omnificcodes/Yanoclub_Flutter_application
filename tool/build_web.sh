@@ -42,6 +42,16 @@ def patch(path, old, new, count=None):
 patch('index.html', 'src="flutter_bootstrap.js"', f'src="flutter_bootstrap.js?v={v}"', 1)
 patch('flutter_bootstrap.js', '"main.dart.js"', f'"main.dart.js?v={v}"')
 patch('flutter_bootstrap.js', '_flutter.loader.load({', f'_flutter.loader.load({{\n  config: {{ assetBase: "v/{v}/" }},', 1)
+# No service worker at all: --pwa-strategy=none still registers an empty one, which would fight the
+# unregister in index.html on every launch. Drop the registration and the file.
+import re, os
+s = open('flutter_bootstrap.js', encoding='utf-8').read()
+s2 = re.sub(r'\s*serviceWorkerSettings:\s*\{[^}]*\},?', '', s, count=1)
+if s2 == s:
+    sys.exit('flutter_bootstrap.js: no serviceWorkerSettings block found; Flutter output changed, update tool/build_web.sh')
+open('flutter_bootstrap.js', 'w', encoding='utf-8').write(s2)
+if os.path.exists('flutter_service_worker.js'):
+    os.remove('flutter_service_worker.js')
 PY
 elif command -v php >/dev/null 2>&1; then
 php -r '
@@ -58,6 +68,13 @@ function patch($path, $old, $new, $count = null) {
 patch("index.html", "src=\"flutter_bootstrap.js\"", "src=\"flutter_bootstrap.js?v=$v\"", 1);
 patch("flutter_bootstrap.js", "\"main.dart.js\"", "\"main.dart.js?v=$v\"");
 patch("flutter_bootstrap.js", "_flutter.loader.load({", "_flutter.loader.load({\n  config: { assetBase: \"v/$v/\" },", 1);
+// No service worker at all: --pwa-strategy=none still registers an empty one, which would fight the
+// unregister in index.html on every launch. Drop the registration and the file.
+$s = file_get_contents("flutter_bootstrap.js");
+$s2 = preg_replace("/\s*serviceWorkerSettings:\s*\{[^}]*\},?/", "", $s, 1);
+if ($s2 === $s) { fwrite(STDERR, "flutter_bootstrap.js: no serviceWorkerSettings block found; Flutter output changed, update tool/build_web.sh\n"); exit(1); }
+file_put_contents("flutter_bootstrap.js", $s2);
+if (file_exists("flutter_service_worker.js")) { unlink("flutter_service_worker.js"); }
 ' "$id"
 else
   echo "Need python3 or php to stamp the build" >&2
