@@ -163,8 +163,11 @@ class TaxLine {
 /// wash, …). Defined on the server in config/sale_fields.php and sent with the
 /// catalogue, so new fields appear in the app without an app update.
 class SaleField {
-  const SaleField({required this.key, required this.label, this.type = 'text', this.required = false, this.max, this.placeholder, this.uppercase = false, this.options = const []});
+  const SaleField({required this.key, required this.label, this.type = 'text', this.required = false, this.max, this.placeholder, this.uppercase = false, this.options = const [], this.scan});
   final String key;
+
+  /// How the camera can fill this field: 'plate' = read a vehicle registration plate. Null = typed only.
+  final String? scan;
   final String label;
   final String type; // text | number | select
   final bool required;
@@ -182,6 +185,7 @@ class SaleField {
         placeholder: toStr(j['placeholder']),
         uppercase: toBool(j['uppercase']),
         options: listOfMaps(j['options']).map((o) => (value: toStr(o['value']) ?? '', label: toStr(o['label']) ?? '')).toList(),
+        scan: toStr(j['scan']),
       );
 }
 

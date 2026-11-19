@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../shared/repositories/merchant_repository.dart';
+import 'plate_scanner.dart';
 
 /// Inputs for the shop's industry sale fields (vehicle number for car wash…).
 /// Renders nothing when the shop's industry has none. Values are reported up
@@ -53,6 +54,16 @@ class _SaleFieldsFormState extends State<SaleFieldsForm> {
 
   static String _norm(String v) => v.replaceAll(RegExp(r'[\s\-]+'), '').toUpperCase();
 
+  /// Fields the camera can fill (a number plate, for car wash and automotive shops).
+  bool _scannable(SaleField f) => f.scan == 'plate' && plateScannerSupported;
+
+  Future<void> _scan(SaleField f) async {
+    FocusScope.of(context).unfocus();
+    final plate = await showPlateScanner(context);
+    if (plate == null || !mounted) return;
+    _pick(f, plate);
+  }
+
   @override
   void dispose() {
     for (final c in _ctrls.values) {
@@ -98,6 +109,18 @@ class _SaleFieldsFormState extends State<SaleFieldsForm> {
                         labelText: f.required ? f.label : '${f.label} (optional)',
                         hintText: f.placeholder,
                         prefixIcon: Icon(_icon(f), size: 20),
+                        suffixIcon: _scannable(f)
+                            ? Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: IconButton(
+                                  key: ValueKey('sale-field-${f.key}-scan'),
+                                  tooltip: 'Read the number plate with the camera',
+                                  icon: const Icon(LucideIcons.camera, size: 20, color: AppColors.blueDeep),
+                                  style: IconButton.styleFrom(backgroundColor: AppColors.infoSoft, shape: const CircleBorder()),
+                                  onPressed: () => _scan(f),
+                                ),
+                              )
+                            : null,
                         counterText: '',
                         errorText: _error(f),
                       ),
