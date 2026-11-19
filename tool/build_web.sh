@@ -11,7 +11,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# --pwa-strategy=none: no service worker. With one, a phone keeps running the previous build until a later
+# launch and a new deploy "does not show up"; the URL stamps below already make every deploy load fresh.
 flutter build web --release \
+  --pwa-strategy=none \
   --dart-define=API_BASE_URL=https://yanoclub.com \
   --dart-define=WEB_BASE_URL=https://yanoclub.com \
   --dart-define=ENV=production

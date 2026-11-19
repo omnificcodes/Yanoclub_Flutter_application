@@ -38,6 +38,23 @@
   <title>YanoClub</title>
   <link rel="manifest" href="manifest.json?v=2">
 
+  <script>
+    // No service worker. Earlier builds registered Flutter's, which keeps serving the previous
+    // version until a later launch, so a new deploy took two restarts to show up. Builds now
+    // use --pwa-strategy=none (tool/build_web.sh); this removes the old worker and its caches
+    // from phones that still have it. Every build is URL-stamped, so nothing else is needed.
+    (function () {
+      try {
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); }).catch(function () {});
+        }
+        if (window.caches && caches.keys) {
+          caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); }).catch(function () {});
+        }
+      } catch (e) {}
+    })();
+  </script>
+
   <style>
     /* Launch screen: shown while the app downloads, removed on Flutter's first frame.
        Matches the app's own splash (logo + spinner on white) so the hand-over is seamless. */
