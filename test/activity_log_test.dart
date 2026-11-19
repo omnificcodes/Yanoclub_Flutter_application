@@ -214,9 +214,8 @@ void main() {
 
     testWidgets('an itemised bill keeps its amount; discount alone is a valid edit', (tester) async {
       final repo = await open(tester, sale(itemised: true));
-      final amount = tester.widget<TextField>(find.byKey(const ValueKey('edit-sale-amount')));
-      expect(amount.enabled, isFalse);
-      expect(find.textContaining('Itemised bill'), findsOneWidget);
+      expect(find.byKey(const ValueKey('edit-sale-amount')), findsNothing, reason: 'an itemised bill has no typed amount: its items decide it');
+      expect(find.text('Customer pays'), findsOneWidget);
 
       await tester.enterText(find.byKey(const ValueKey('edit-sale-discount')), '20');
       await tester.pump();
