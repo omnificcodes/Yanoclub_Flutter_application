@@ -309,9 +309,12 @@ class _HeldTile extends StatelessWidget {
 
 /// Desk: nobody chosen yet. The bill can be built first; the customer is one click or one scan away.
 class _AddCustomerCard extends StatelessWidget {
-  const _AddCustomerCard({required this.onFind, this.onScan});
+  const _AddCustomerCard({required this.onFind, this.onScan, this.onGuest});
   final VoidCallback onFind;
   final VoidCallback? onScan;
+
+  /// Bill a walk-in: no customer, no points, no messages.
+  final VoidCallback? onGuest;
 
   @override
   Widget build(BuildContext context) {
@@ -330,42 +333,54 @@ class _AddCustomerCard extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Who is paying?', style: t.titleSmall?.copyWith(fontSize: 15)),
               const SizedBox(height: 2),
-              Text('Find them by mobile number, vehicle or name, or scan their QR.', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
+              Text('Find them by mobile, vehicle or name, scan their QR, or bill a walk-in guest.', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
             ]),
           ),
         ]),
         const SizedBox(height: Space.md),
-        Row(children: [
-          Expanded(
-            child: FilledButton(
-              key: const ValueKey('desk-find-customer'),
-              onPressed: onFind,
-              style: FilledButton.styleFrom(minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 14), shape: const StadiumBorder(), backgroundColor: AppColors.slate900),
-              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Icon(LucideIcons.search, size: 16),
-                const SizedBox(width: 8),
-                const Flexible(child: Text('Find customer', maxLines: 1, overflow: TextOverflow.ellipsis)),
-                const SizedBox(width: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(5)),
-                  child: const Text('F2', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Colors.white)),
-                ),
-              ]),
+        // Narrow panel: Scan and Guest shrink to icons so the three never overflow.
+        LayoutBuilder(builder: (context, box) {
+          final compact = box.maxWidth < 440;
+          final side = OutlinedButton.styleFrom(minimumSize: const Size(44, 44), padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 14), shape: const StadiumBorder(), foregroundColor: AppColors.slate800, side: const BorderSide(color: AppColors.slate200));
+          return Row(children: [
+            Expanded(
+              child: FilledButton(
+                key: const ValueKey('desk-find-customer'),
+                onPressed: onFind,
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 14), shape: const StadiumBorder(), backgroundColor: AppColors.slate900),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  const Icon(LucideIcons.search, size: 16),
+                  const SizedBox(width: 8),
+                  const Flexible(child: Text('Find customer', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  const SizedBox(width: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(5)),
+                    child: const Text('F2', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Colors.white)),
+                  ),
+                ]),
+              ),
             ),
-          ),
-          if (onScan != null) ...[
-            const SizedBox(width: Space.sm),
-            OutlinedButton.icon(
-              key: const ValueKey('desk-scan-customer'),
-              onPressed: onScan,
-              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 14), shape: const StadiumBorder(), foregroundColor: AppColors.slate800, side: const BorderSide(color: AppColors.slate200)),
-              icon: const Icon(LucideIcons.scanLine, size: 17),
-              label: const Text('Scan QR'),
-            ),
-          ],
-        ]),
-      ]),
+            if (onScan != null) ...[
+              const SizedBox(width: Space.sm),
+              Tooltip(
+                message: 'Scan customer QR',
+                child: compact
+                    ? OutlinedButton(key: const ValueKey('desk-scan-customer'), onPressed: onScan, style: side, child: const Icon(LucideIcons.scanLine, size: 17))
+                    : OutlinedButton.icon(key: const ValueKey('desk-scan-customer'), onPressed: onScan, style: side, icon: const Icon(LucideIcons.scanLine, size: 17), label: const Text('Scan QR')),
+              ),
+            ],
+            if (onGuest != null) ...[
+              const SizedBox(width: Space.sm),
+              Tooltip(
+                message: 'Walk-in guest: bill only, no points or messages',
+                child: compact
+                    ? OutlinedButton(key: const ValueKey('desk-guest'), onPressed: onGuest, style: side, child: const Icon(LucideIcons.userRound, size: 17))
+                    : OutlinedButton.icon(key: const ValueKey('desk-guest'), onPressed: onGuest, style: side, icon: const Icon(LucideIcons.userRound, size: 17), label: const Text('Guest')),
+              ),
+            ],
+          ]);
+        }),      ]),
     );
   }
 }

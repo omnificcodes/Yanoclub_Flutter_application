@@ -14,6 +14,11 @@ export '../models/payment.dart';
 /// A customer as the counter sees them (per-business balance).
 class PosCustomer {
   const PosCustomer({required this.id, required this.name, this.phone, this.countryCode, this.email, required this.points, required this.claimedPoints, required this.wallet, required this.totalSpent, this.visits, this.newlyLinked = false});
+
+  /// A walk-in with no account: the bill is recorded for takings, nothing else (no points,
+  /// stamps, cashback, vouchers or messages). Never sent to the server as a customer.
+  static const guest = PosCustomer(id: 0, name: 'Guest', points: 0, claimedPoints: 0, wallet: 0, totalSpent: 0);
+  bool get isGuest => id == 0;
   final int id;
   final String name;
   final String? phone;
@@ -344,7 +349,10 @@ class OrderDetails {
 }
 
 class MerchantTransaction {
-  const MerchantTransaction({this.payment, this.paymentSettledAt, required this.id, required this.amount, this.pointsEarned, required this.processed, this.invoiceNo, this.source, this.staffName, this.customerId, this.customerName, this.customerPhone, this.customerDial, this.createdAt, this.order, this.saleFields = const [], this.discount});
+  const MerchantTransaction({this.payment, this.paymentSettledAt, required this.id, required this.amount, this.pointsEarned, required this.processed, this.invoiceNo, this.source, this.staffName, this.customerId, this.customerName, this.customerPhone, this.customerDial, this.createdAt, this.order, this.saleFields = const [], this.discount, this.guest = false});
+
+  /// A walk-in bill: no customer, no points. Its id is a POS order id, so payment changes go with `kind: guest`.
+  final bool guest;
 
   /// The customer's number with country code, digits only, for Call / WhatsApp. [customerPhone] stays masked.
   final String? customerDial;
@@ -395,6 +403,7 @@ class MerchantTransaction {
       saleFields: parseSaleFieldValues(j['sale_fields']),
       payment: PaymentOption.fromJson(j['payment']),
       paymentSettledAt: Fmt.parseDate(j['payment_settled_at']),
+      guest: toBool(j['guest']) || toStr(j['kind']) == 'guest',
     );
   }
 }
@@ -680,8 +689,8 @@ class MerchantRepository {
   }
 
   /// Mark a pending sale as paid, or correct how a sale was paid. Returns the updated sale and the server's message.
-  Future<({MerchantTransaction sale, String message})> setSalePayment(int saleId, String paymentMethod) async {
-    final r = await _api.post('/mobile/merchant/transactions/$saleId/payment', data: {'key': key, 'payment_method': paymentMethod});
+  Future<({MerchantTransaction sale, String message})> setSalePayment(int saleId, String paymentMethod, {bool guest = false}) async {
+    final r = await _api.post('/mobile/merchant/transactions/$saleId/payment', data: {'key': key, 'payment_method': paymentMethod, if (guest) 'kind': 'guest'});
     return (sale: MerchantTransaction.fromJson(mapOf(r['data'])), message: toStr(r['message']) ?? 'Payment updated.');
   }
 
@@ -690,6 +699,35 @@ class MerchantRepository {
   Future<({MerchantTransaction sale, String message})> updateSale(int saleId, Map<String, dynamic> changes) async {
     final r = await _api.post('/mobile/merchant/transactions/$saleId', data: {'key': key, ...changes});
     return (sale: MerchantTransaction.fromJson(mapOf(r['data'])), message: toStr(r['message']) ?? 'Sale updated.');
+  }
+
+  /// A walk-in (guest) bill: counted in takings, no customer, no points or messages.
+  /// Mirrors [recordSale]'s bill fields; the server answers with the bill as a sales-list row.
+  Future<({MerchantTransaction sale, bool duplicate, String message})> recordGuestSale({
+    required double amount,
+    required String idempotencyKey,
+    List<BillLine> items = const [],
+    double? subtotal,
+    double? taxAmount,
+    String? taxBreakdown,
+    Map<String, String> extraFields = const {},
+    String? paymentMethod,
+    double? discountAmount,
+  }) async {
+    final extras = {for (final e in extraFields.entries) if (e.value.trim().isNotEmpty) e.key: e.value.trim()};
+    final r = await _api.post('/mobile/merchant/guest-sales', data: {
+      'key': key,
+      'purchased_amount': amount,
+      'idempotency_key': idempotencyKey,
+      if (items.isNotEmpty) 'items': items.map((l) => l.toJson()).toList(),
+      if (subtotal != null) 'subtotal': subtotal,
+      if (taxAmount != null) 'tax_amount': taxAmount,
+      if (taxBreakdown != null) 'tax_breakdown': taxBreakdown,
+      if (extras.isNotEmpty) 'extra_fields': extras,
+      if (paymentMethod != null && paymentMethod.isNotEmpty) 'payment_method': paymentMethod,
+      if (discountAmount != null && discountAmount > 0) 'discount_amount': discountAmount,
+    });
+    return (sale: MerchantTransaction.fromJson(mapOf(r['data'])), duplicate: toBool(r['duplicate']), message: toStr(r['message']) ?? 'Guest bill recorded.');
   }
 
   /// The shop's activity trail (owner only; staff get a 403 from the server).

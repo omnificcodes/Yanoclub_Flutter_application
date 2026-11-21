@@ -122,7 +122,7 @@ class _Repo extends MerchantRepository {
   }
 
   @override
-  Future<({MerchantTransaction sale, String message})> setSalePayment(int saleId, String paymentMethod) async {
+  Future<({MerchantTransaction sale, String message})> setSalePayment(int saleId, String paymentMethod, {bool guest = false}) async {
     calls.add('settle:$saleId:$paymentMethod');
     if (failSettle != null) throw failSettle!;
     settled = true;

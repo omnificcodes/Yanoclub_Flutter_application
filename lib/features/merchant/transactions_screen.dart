@@ -39,12 +39,14 @@ class TransactionTile extends StatelessWidget {
       onTap: tx.customerId == null ? null : () => context.push('/merchant/customers/${tx.customerId}'),
       // Top-aligned: a row with a vehicle chip and items is tall, and the name, amount and avatar should still line up.
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Avatar(name: tx.customerName, size: 40, radius: 12),
+        tx.guest
+            ? const IconBox(LucideIcons.userRound, size: 40, radius: 12, color: AppColors.slate600, background: AppColors.slate100)
+            : Avatar(name: tx.customerName, size: 40, radius: 12),
         const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           // Name, with Call and WhatsApp beside it to reach the customer straight from the sale.
           Row(children: [
-            Expanded(child: Text(tx.customerName ?? 'Customer', style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
+            Expanded(child: Text(tx.guest ? 'Walk-in guest' : (tx.customerName ?? 'Customer'), style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
             ContactActions(dial: tx.customerDial, size: 28),
             if (onEdit != null)
               Padding(
@@ -87,8 +89,10 @@ class TransactionTile extends StatelessWidget {
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Text(Fmt.money(tx.amount, currency: currency), style: t.titleSmall),
           const SizedBox(height: 2),
-          // Older rows (before points_earned existed) have no figure to show.
-          tx.pointsEarned != null
+          // Older rows (before points_earned existed) have no figure to show; a guest bill earns none.
+          tx.guest
+              ? const Pill('No points', color: AppColors.slate100, textColor: AppColors.slate600, small: true)
+              : tx.pointsEarned != null
               ? Text('+${Fmt.points(tx.pointsEarned)} pts', style: t.bodySmall?.copyWith(color: AppColors.success, fontWeight: FontWeight.w700))
               : (tx.processed ? const SizedBox.shrink() : const Pill('Points pending', color: AppColors.slate100, textColor: AppColors.slate600, small: true)),
           // How it was paid. Sales from before payment tracking show nothing.
@@ -199,7 +203,7 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
     final picked = await showPaymentSheet(context, options: p.paymentMethods, current: tx.payment, customerName: tx.customerName ?? 'Customer', amount: tx.amount, currency: currency);
     if (picked == null || !mounted) return;
     try {
-      final r = await ref.read(merchantRepositoryProvider)!.setSalePayment(tx.id, picked);
+      final r = await ref.read(merchantRepositoryProvider)!.setSalePayment(tx.id, picked, guest: tx.guest);
       if (!mounted) return;
       Haptics.success();
       showToast(context, r.message);
@@ -259,7 +263,7 @@ class _MerchantTransactionsScreenState extends ConsumerState<MerchantTransaction
                             itemCount: _items.length + (_more ? 1 : 0),
                             separatorBuilder: (_, __) => const SizedBox(height: Space.sm),
                             itemBuilder: (_, i) => i < _items.length
-                                ? TransactionTile(tx: _items[i], currency: currency, onPayment: _page!.tracksPayments ? () => _changePayment(_items[i], currency) : null, onEdit: () => _editSale(_items[i], currency))
+                                ? TransactionTile(tx: _items[i], currency: currency, onPayment: _page!.tracksPayments ? () => _changePayment(_items[i], currency) : null, onEdit: _items[i].guest ? null : () => _editSale(_items[i], currency))
                                 : const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2))),
                           ),
           ),

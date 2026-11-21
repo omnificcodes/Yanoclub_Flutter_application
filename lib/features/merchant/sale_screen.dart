@@ -285,7 +285,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
 
   void _refreshPreview() {
     setState(() => _preview = null);
-    if (!_billOk) {
+    if (!_billOk || (_customer?.isGuest ?? false)) {
       _previewDebounce.cancel();
       _previewLoading = false;
       return;
@@ -358,15 +358,23 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
   void _next() => setState(() => _stage = _customer == null ? _Stage.customer : _Stage.confirm);
 
   Future<void> _pickCustomer() async {
-    final c = await showAppSheet<PosCustomer>(context, child: const CustomerLookupSheet());
-    if (c != null) {
-      ref.read(recentCustomersProvider.notifier).push(c);
-      setState(() {
-        _customer = c;
-        _stampCard = null; // eligible cards differ per customer; never carry a pick over
-        _stage = _Stage.confirm;
-      });
-    }
+    final c = await showAppSheet<PosCustomer>(context, child: const CustomerLookupSheet(allowGuest: true));
+    if (c != null) _useCustomer(c);
+  }
+
+  /// Walk-in: bill only. No customer is linked, so no points, stamps, cashback, vouchers or messages.
+  void _useGuest() => _useCustomer(PosCustomer.guest);
+
+  void _useCustomer(PosCustomer c) {
+    if (!c.isGuest) ref.read(recentCustomersProvider.notifier).push(c);
+    setState(() {
+      _customer = c;
+      _stampCard = null; // eligible cards differ per customer; never carry a pick over
+      _cashback = null;
+      _voucher = null;
+      _stage = _Stage.confirm;
+    });
+    _refreshPreview(); // a guest earns nothing: the estimate goes away
   }
 
   Future<void> _scanCustomer() async {
@@ -392,6 +400,27 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
     _idempotencyKey ??= const Uuid().v4();
     setState(() { _submitting = true; _error = null; });
     try {
+      if (_customer!.isGuest) {
+        final g = await ref.read(merchantRepositoryProvider)!.recordGuestSale(
+          amount: _total,
+          idempotencyKey: _idempotencyKey!,
+          items: _itemsForSubmit,
+          subtotal: _subtotal,
+          taxAmount: _taxAmount,
+          taxBreakdown: _itemsForSubmit.isEmpty || _taxBreakdown.isEmpty ? null : _taxBreakdown.map((e) => '${e.$1.name} ${e.$1.percentLabel} ${Fmt.money(e.$2, currency: _catalog?.currency ?? '₹')}').join(' · '),
+          extraFields: Map.of(_saleFieldValues),
+          paymentMethod: _payment,
+          discountAmount: _discount > 0 ? _discount : null,
+        );
+        Haptics.success();
+        ref.invalidate(merchantTransactionsProvider);
+        ref.invalidate(merchantDashboardProvider);
+        setState(() {
+          _result = SaleResult(purchaseId: g.sale.id, pointsEarned: 0, duplicate: g.duplicate, message: g.message, amount: g.sale.amount, serverStamps: true);
+          _stage = _Stage.done;
+        });
+        return;
+      }
       final r = await ref.read(merchantRepositoryProvider)!.recordSale(
         customerId: _customer!.id,
         extraFields: Map.of(_saleFieldValues),
@@ -427,7 +456,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
   /// Each extra runs through its own existing endpoint; results are shown one by one.
   Future<void> _runExtras({String? only}) async {
     final customer = _customer;
-    if (customer == null) return;
+    if (customer == null || customer.isGuest) return;
     final repo = ref.read(merchantRepositoryProvider);
     if (repo == null) return; // signed out meanwhile
     setState(() {
@@ -522,6 +551,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
             onSubmit: _submit,
             onChangeCustomer: _pickCustomer,
             onScanCustomer: _scanCustomer,
+            onGuest: _useGuest,
             staffId: _staffId,
             onStaff: (id) => setState(() => _staffId = id),
             stampCard: _stampCard,
@@ -746,7 +776,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
                   onNext: _billOk ? _next : null,
                   onRetryCatalog: () => ref.invalidate(merchantCatalogProvider),
                 ),
-              _Stage.customer => _CustomerStage(onPick: _pickCustomer, onScan: _scanCustomer),
+              _Stage.customer => _CustomerStage(onPick: _pickCustomer, onScan: _scanCustomer, onGuest: _useGuest),
               _Stage.confirm => _ConfirmStage(
                   currency: currency,
                   summary: summary,
@@ -1495,12 +1525,17 @@ class _CustomerStrip extends StatelessWidget {
     return SurfaceCard(
       padding: const EdgeInsets.fromLTRB(Space.md, Space.md, Space.md, Space.md),
       child: Row(children: [
-        Avatar(name: customer.name, size: 44, radius: 14),
+        customer.isGuest
+            ? const IconBox(LucideIcons.userRound, size: 44, radius: 14, color: AppColors.slate600, background: AppColors.slate100)
+            : Avatar(name: customer.name, size: 44, radius: 14),
         const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(customer.name, style: t.titleSmall?.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(customer.isGuest ? 'Walk-in guest' : customer.name, style: t.titleSmall?.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 3),
           // Wraps on a narrow phone or with large text instead of overflowing.
+          if (customer.isGuest)
+            Text('Bill only: no points, no rewards, no messages.', style: t.bodySmall?.copyWith(color: AppColors.slate500, fontWeight: FontWeight.w600), maxLines: 2)
+          else
           Wrap(spacing: 8, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text(Fmt.maskPhone(customer.phone), style: t.bodySmall?.copyWith(color: AppColors.slate500, fontWeight: FontWeight.w600)),
             Pill('${Fmt.points(customer.points)} pts', icon: LucideIcons.coins, color: AppColors.successSoft, textColor: AppColors.success, small: true),
@@ -1526,9 +1561,10 @@ class _CustomerStrip extends StatelessWidget {
 }
 
 class _CustomerStage extends StatelessWidget {
-  const _CustomerStage({required this.onPick, required this.onScan});
+  const _CustomerStage({required this.onPick, required this.onScan, required this.onGuest});
   final VoidCallback onPick;
   final VoidCallback onScan;
+  final VoidCallback onGuest;
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
@@ -1539,6 +1575,8 @@ class _CustomerStage extends StatelessWidget {
         _BigChoice(icon: LucideIcons.scanLine, title: 'Scan customer QR', subtitle: 'From the customer\'s YanoClub app', onTap: onScan),
         const SizedBox(height: Space.md),
         _BigChoice(icon: LucideIcons.smartphone, title: 'Mobile number', subtitle: 'Find or register a customer', onTap: onPick),
+        const SizedBox(height: Space.md),
+        _BigChoice(key: const ValueKey('customer-guest'), icon: LucideIcons.userRound, title: 'Walk-in guest', subtitle: 'Bill only: no points, no rewards, no messages', onTap: onGuest),
         const Spacer(),
         Text('Points are added to the customer\'s account at this shop only.', textAlign: TextAlign.center, style: t.bodySmall?.copyWith(color: AppColors.slate400)),
       ]),
@@ -1547,7 +1585,7 @@ class _CustomerStage extends StatelessWidget {
 }
 
 class _BigChoice extends StatelessWidget {
-  const _BigChoice({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  const _BigChoice({super.key, required this.icon, required this.title, required this.subtitle, required this.onTap});
   final IconData icon;
   final String title;
   final String subtitle;
@@ -2036,6 +2074,7 @@ class _ConfirmStage extends ConsumerWidget {
     this.onDiscount,
     this.onExtra,
     this.onScanCustomer,
+    this.onGuest,
     this.onQty,
     this.blockedLabel,
     this.blockedAction,
@@ -2045,6 +2084,9 @@ class _ConfirmStage extends ConsumerWidget {
   /// Desktop desk: the bill comes straight after the customer (it is being built here), and
   /// the amount to pay stays in view above the button while the panel scrolls.
   final bool desk;
+
+  /// Desktop desk only: bill a walk-in guest while no customer is chosen.
+  final VoidCallback? onGuest;
 
   /// Desktop desk only: scan the customer's QR while none is chosen yet.
   final VoidCallback? onScanCustomer;
@@ -2095,13 +2137,13 @@ class _ConfirmStage extends ConsumerWidget {
     final saleFields = ref.watch(merchantCatalogProvider).value?.saleFields ?? const <SaleField>[];
     final extrasCount = [stampCard, cashback, voucher].where((e) => e != null).length;
     final customer = this.customer;
-    final memory = customer == null ? null : ref.watch(merchantCustomerSaleFieldsProvider(customer.id)).value;
+    final memory = customer == null || customer.isGuest ? null : ref.watch(merchantCustomerSaleFieldsProvider(customer.id)).value;
     return Column(children: [
       Expanded(
         child: ListView(
           padding: const EdgeInsets.all(Space.page),
           children: [
-            customer != null ? _CustomerStrip(customer: customer, onChange: onChangeCustomer) : _AddCustomerCard(onFind: onChangeCustomer, onScan: onScanCustomer),
+            customer != null ? _CustomerStrip(customer: customer, onChange: onChangeCustomer) : _AddCustomerCard(onFind: onChangeCustomer, onScan: onScanCustomer, onGuest: onGuest),
             if (desk) ...[
               const SizedBox(height: Space.md),
               _ReceiptCard(summary: summary, currency: currency, onDiscount: onDiscount, onExtra: onExtra, onQty: onQty, emptyHint: 'Pick items on the left. The bill builds up here.', showTotal: false),
@@ -2133,8 +2175,8 @@ class _ConfirmStage extends ConsumerWidget {
             const SizedBox(height: Space.md),
             // On the desk the pinned total already says "Earns ≈ N pts"; the card would say it twice.
             if (preview != null && !desk) ...[_PreviewCard(preview: preview!, currency: currency), const SizedBox(height: Space.md)],
-            // Stamps, cashback and vouchers go to a customer: offered once one is chosen.
-            if (customer != null) ...[
+            // Stamps, cashback and vouchers go to a customer: offered once one is chosen (never to a guest).
+            if (customer != null && !customer.isGuest) ...[
               StampCardPicker(customerId: customer.id, selected: stampCard, onChanged: onStampCard),
               const SizedBox(height: Space.md),
               _ExtrasCard(stampCard: stampCard, cashback: cashback, voucher: voucher, onStampCard: onStampCard, onCashback: onCashback, onVoucher: onVoucher),
@@ -2199,7 +2241,7 @@ class _ConfirmStage extends ConsumerWidget {
         child: blockedLabel != null
             ? GradientButton(key: const ValueKey('desk-blocked'), label: blockedLabel!, icon: blockedAction == null ? null : LucideIcons.userPlus, onPressed: blockedAction)
             : GradientButton(
-                label: error == null ? (extrasCount > 0 ? 'Confirm sale + ${Fmt.plural(extrasCount, 'reward')}' : 'Confirm & add points') : 'Retry',
+                label: error != null ? 'Retry' : ((customer?.isGuest ?? false) ? 'Record guest bill' : (extrasCount > 0 ? 'Confirm sale + ${Fmt.plural(extrasCount, 'reward')}' : 'Confirm & add points')),
                 icon: LucideIcons.check,
                 loading: submitting,
                 onPressed: onSubmit,
@@ -2251,13 +2293,19 @@ class _DoneStage extends StatelessWidget {
             const SizedBox(height: Space.lg),
             Container(width: 92, height: 92, decoration: const BoxDecoration(gradient: AppColors.greenGradient, shape: BoxShape.circle), child: const Icon(LucideIcons.check, color: Colors.white, size: 46)),
             const SizedBox(height: Space.xl),
-            Text(result.duplicate ? 'Already recorded' : 'Sale recorded', style: t.headlineMedium),
+            Text(result.duplicate ? 'Already recorded' : (customer.isGuest ? 'Guest bill recorded' : 'Sale recorded'), style: t.headlineMedium),
             const SizedBox(height: Space.sm),
-            Text(result.duplicate ? 'This sale was saved earlier. No duplicate points were added.' : 'Confirmed by YanoClub.', style: t.bodyMedium?.copyWith(color: AppColors.slate500), textAlign: TextAlign.center),
+            Text(
+              result.duplicate
+                  ? (customer.isGuest ? 'This bill was saved earlier.' : 'This sale was saved earlier. No duplicate points were added.')
+                  : (customer.isGuest ? 'Counted in today\'s takings. No customer, so no points or messages.' : 'Confirmed by YanoClub.'),
+              style: t.bodyMedium?.copyWith(color: AppColors.slate500),
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: Space.xxl),
             SurfaceCard(
               child: Column(children: [
-                _kv('Customer', customer.name, t),
+                _kv('Customer', customer.isGuest ? 'Walk-in guest' : customer.name, t),
                 if (summary.hasDiscount && !result.duplicate) ...[
                   _kv('Bill', Fmt.money(summary.gross, currency: currency), t),
                   _kv('Discount', '− ${Fmt.money(summary.discount, currency: currency)}', t),
@@ -2266,7 +2314,7 @@ class _DoneStage extends StatelessWidget {
                   _kv('Bill', Fmt.money(result.amount ?? summary.total, currency: currency), t),
                 // A retried sale keeps the method it was first saved with, so nothing is claimed for a duplicate.
                 if (payment != null && !result.duplicate) _kv('Payment', payment!.pending ? 'Pending' : payment!.label, t),
-                _kv('Points added', '+${Fmt.points(result.pointsEarned)}', t, highlight: true),
+                if (!customer.isGuest) _kv('Points added', '+${Fmt.points(result.pointsEarned)}', t, highlight: true),
                 _kv('Reference', '#${result.purchaseId}', t),
               ]),
             ),
@@ -2305,8 +2353,10 @@ class _DoneStage extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.page),
         child: Column(children: [
           GradientButton(label: 'New sale', icon: LucideIcons.plus, onPressed: onAnother),
-          const SizedBox(height: Space.sm),
-          OutlinedButton(onPressed: onOpenCustomer ?? () => context.pushReplacement('/merchant/customers/${customer.id}'), child: const Text('Open customer · redeem rewards')),
+          if (!customer.isGuest) ...[
+            const SizedBox(height: Space.sm),
+            OutlinedButton(onPressed: onOpenCustomer ?? () => context.pushReplacement('/merchant/customers/${customer.id}'), child: const Text('Open customer · redeem rewards')),
+          ],
         ]),
       ),
     ]);

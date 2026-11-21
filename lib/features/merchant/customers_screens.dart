@@ -28,7 +28,10 @@ import 'merchant_providers.dart';
 // ── Lookup sheet (phone search → register) ──────────────────────────────────
 
 class CustomerLookupSheet extends ConsumerStatefulWidget {
-  const CustomerLookupSheet({super.key});
+  const CustomerLookupSheet({super.key, this.allowGuest = false});
+
+  /// Offer "walk-in guest" (resolves to [PosCustomer.guest]): a bill with no customer, no points.
+  final bool allowGuest;
   @override
   ConsumerState<CustomerLookupSheet> createState() => _CustomerLookupSheetState();
 }
@@ -206,6 +209,19 @@ class _CustomerLookupSheetState extends ConsumerState<CustomerLookupSheet> {
           Text('Recent', style: t.labelLarge?.copyWith(color: AppColors.slate500)),
           const SizedBox(height: Space.xs),
           for (final c in recent.take(6)) _row(c),
+        ],
+        if (widget.allowGuest) ...[
+          const SizedBox(height: Space.sm),
+          const Divider(height: 1, color: AppColors.hairline),
+          ListTile(
+            key: const ValueKey('lookup-guest'),
+            contentPadding: const EdgeInsets.symmetric(vertical: 4),
+            leading: const IconBox(LucideIcons.userRound, size: 40, radius: 12, color: AppColors.slate600, background: AppColors.slate100),
+            title: Text('Walk-in guest', style: t.titleSmall),
+            subtitle: Text('Bill only: no points, no rewards, no messages.', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
+            trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
+            onTap: () => Navigator.pop(context, PosCustomer.guest),
+          ),
         ],
         const SizedBox(height: Space.sm),
       ],
