@@ -552,6 +552,9 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
             // the desk keeps its own minimum width there instead of squeezing.
             child: LayoutBuilder(builder: (context, box) {
               final width = box.maxWidth < 1020 ? 1020.0 : box.maxWidth;
+              // The bill panel grows with the window (two fifths, 440–720px): a wide screen should show the
+              // whole bill without scrolling rather than leave the space beside the catalogue empty.
+              final panelWidth = (width * 0.40).clamp(440.0, 720.0);
               return OverflowBox(alignment: Alignment.topLeft, minWidth: width, maxWidth: width, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Expanded(
                 child: _DeskItems(
@@ -577,7 +580,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
               ),
               const SizedBox(width: 20),
               SizedBox(
-                width: 440,
+                width: panelWidth,
                 child: _DeskBillPanel(
                   title: done ? 'Sale recorded' : 'Current bill',
                   currency: currency,
@@ -2105,7 +2108,7 @@ class _ConfirmStage extends ConsumerWidget {
             ],
             if (saleFields.isNotEmpty) ...[
               const SizedBox(height: Space.md),
-              SaleFieldsForm(fields: saleFields, values: saleFieldValues, onChanged: onSaleField, showErrors: showSaleFieldErrors, suggestions: memory?.values ?? const {}, sets: memory?.sets ?? const []),
+              SaleFieldsForm(fields: saleFields, values: saleFieldValues, onChanged: onSaleField, showErrors: showSaleFieldErrors, suggestions: memory?.values ?? const {}, sets: memory?.sets ?? const [], columns: desk ? 2 : 1),
             ],
             if (!desk) ...[
               const SizedBox(height: Space.lg),
@@ -2128,8 +2131,8 @@ class _ConfirmStage extends ConsumerWidget {
               ),
             ],
             const SizedBox(height: Space.md),
-            if (preview != null) _PreviewCard(preview: preview!, currency: currency),
-            const SizedBox(height: Space.md),
+            // On the desk the pinned total already says "Earns ≈ N pts"; the card would say it twice.
+            if (preview != null && !desk) ...[_PreviewCard(preview: preview!, currency: currency), const SizedBox(height: Space.md)],
             // Stamps, cashback and vouchers go to a customer: offered once one is chosen.
             if (customer != null) ...[
               StampCardPicker(customerId: customer.id, selected: stampCard, onChanged: onStampCard),

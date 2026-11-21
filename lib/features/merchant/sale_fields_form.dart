@@ -12,7 +12,11 @@ import 'plate_scanner.dart';
 /// Renders nothing when the shop's industry has none. Values are reported up
 /// through [onChanged] on every keystroke, keyed by [SaleField.key].
 class SaleFieldsForm extends StatefulWidget {
-  const SaleFieldsForm({super.key, required this.fields, required this.values, required this.onChanged, this.showErrors = false, this.suggestions = const {}, this.sets = const []});
+  const SaleFieldsForm({super.key, required this.fields, required this.values, required this.onChanged, this.showErrors = false, this.suggestions = const {}, this.sets = const [], this.columns = 1});
+
+  /// 2 on the desktop desk: inputs sit two to a row when the card is wide enough; the
+  /// "used before" chips still take a full row of their own.
+  final int columns;
 
   /// What this customer brought before as whole things (a vehicle: number and name). One tap
   /// fills every field of the set. Fields covered by a set get no chips of their own.
@@ -113,8 +117,11 @@ class _SaleFieldsFormState extends State<SaleFieldsForm> {
         children: [
           Text('Sale details', style: t.titleSmall),
           const SizedBox(height: Space.sm),
+          LayoutBuilder(builder: (context, box) {
+            final half = widget.columns >= 2 && box.maxWidth >= 420 ? (box.maxWidth - 12) / 2 : box.maxWidth;
+            return Wrap(spacing: 12, children: [
           for (final f in widget.fields) ...[
-            Padding(
+            SizedBox(width: half, child: Padding(
               padding: const EdgeInsets.only(bottom: Space.sm),
               child: f.type == 'select'
                   ? DropdownButtonFormField<String>(
@@ -153,7 +160,7 @@ class _SaleFieldsFormState extends State<SaleFieldsForm> {
                       ),
                       onChanged: (v) => widget.onChanged(f.key, v),
                     ),
-            ),
+            )),
             if (f.key == _setAnchor)
               Padding(
                 padding: const EdgeInsets.only(bottom: Space.md),
@@ -244,6 +251,8 @@ class _SaleFieldsFormState extends State<SaleFieldsForm> {
                 ),
               ),
           ],
+            ]);
+          }),
         ],
       ),
     );

@@ -316,38 +316,55 @@ class _AddCustomerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    // The whole card is the button (the bottom "Add the customer" opens the same search), so there
-    // is one way in, plus the QR scan for a customer who has the app open.
+    // One card, two buttons: find (mobile, vehicle or name; F2) and scan the customer's QR.
+    // The card itself opens the search too, as does "Add the customer" under the total.
     return SurfaceCard(
       key: const ValueKey('desk-add-customer'),
       onTap: onFind,
       padding: const EdgeInsets.all(Space.md),
-      child: Row(children: [
-        const IconBox(LucideIcons.userRoundSearch, size: 44, radius: 14, color: AppColors.blueDeep),
-        const SizedBox(width: Space.md),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Who is paying?', style: t.titleSmall?.copyWith(fontSize: 15)),
-            const SizedBox(height: 2),
-            Text('Mobile number, vehicle or name', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
-          ]),
-        ),
-        if (onScan != null)
-          IconButton(
-            key: const ValueKey('desk-scan-customer'),
-            tooltip: 'Scan customer QR',
-            onPressed: onScan,
-            icon: const Icon(LucideIcons.scanLine, size: 20, color: AppColors.slate700),
-            style: IconButton.styleFrom(backgroundColor: AppColors.slate100, shape: const CircleBorder()),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const IconBox(LucideIcons.userRoundSearch, size: 44, radius: 14, color: AppColors.blueDeep),
+          const SizedBox(width: Space.md),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Who is paying?', style: t.titleSmall?.copyWith(fontSize: 15)),
+              const SizedBox(height: 2),
+              Text('Find them by mobile number, vehicle or name, or scan their QR.', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
+            ]),
           ),
-        const SizedBox(width: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-          decoration: BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(6), border: Border.all(color: AppColors.hairline)),
-          child: const Text('F2', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.slate600)),
-        ),
-        const SizedBox(width: 4),
-        const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
+        ]),
+        const SizedBox(height: Space.md),
+        Row(children: [
+          Expanded(
+            child: FilledButton(
+              key: const ValueKey('desk-find-customer'),
+              onPressed: onFind,
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 14), shape: const StadiumBorder(), backgroundColor: AppColors.slate900),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const Icon(LucideIcons.search, size: 16),
+                const SizedBox(width: 8),
+                const Flexible(child: Text('Find customer', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                const SizedBox(width: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(5)),
+                  child: const Text('F2', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Colors.white)),
+                ),
+              ]),
+            ),
+          ),
+          if (onScan != null) ...[
+            const SizedBox(width: Space.sm),
+            OutlinedButton.icon(
+              key: const ValueKey('desk-scan-customer'),
+              onPressed: onScan,
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 14), shape: const StadiumBorder(), foregroundColor: AppColors.slate800, side: const BorderSide(color: AppColors.slate200)),
+              icon: const Icon(LucideIcons.scanLine, size: 17),
+              label: const Text('Scan QR'),
+            ),
+          ],
+        ]),
       ]),
     );
   }
