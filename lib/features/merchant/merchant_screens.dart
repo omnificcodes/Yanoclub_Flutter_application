@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../core/widgets/desktop.dart';
 import '../push/push_providers.dart';
 import '../shell/customer_shell.dart';
+import 'desktop_shell.dart';
 import 'merchant_providers.dart';
 import 'order_alerts.dart';
 
@@ -76,6 +78,30 @@ class _MerchantShellState extends ConsumerState<MerchantShell> with WidgetsBindi
       if (next.value?.isNewOrder ?? false) ref.read(orderPulseProvider.notifier).check();
     });
 
+    final items = [
+      const NavItem(LucideIcons.layoutGrid, 'POS'),
+      const NavItem(LucideIcons.users, 'Customers'),
+      const NavItem(LucideIcons.receipt, 'Sales'),
+      // New online orders are counted here: Orders lives inside Shop.
+      NavItem(LucideIcons.store, 'Shop', badge: pending),
+    ];
+    void goTab(int i) {
+      final branch = MerchantShell.barBranches[i];
+      shell.goBranch(branch, initialLocation: branch == shell.currentIndex);
+    }
+
+    // A desktop-sized window: top bar, and the POS tab as a full-width billing desk.
+    if (MediaQuery.sizeOf(context).width >= kDesktopBreakpoint) {
+      return MerchantDesktopShell(
+        shell: shell,
+        items: items,
+        index: MerchantShell.barIndexFor(shell.currentIndex),
+        onTab: goTab,
+        onOrders: () => shell.goBranch(MerchantShell.ordersTab, initialLocation: true),
+        fullWidth: shell.currentIndex == 0,
+      );
+    }
+
     return Scaffold(
       body: Stack(
         children: [
@@ -92,17 +118,8 @@ class _MerchantShellState extends ConsumerState<MerchantShell> with WidgetsBindi
       bottomNavigationBar: FloatingNavBar(
         dark: true,
         index: MerchantShell.barIndexFor(shell.currentIndex),
-        onTap: (i) {
-          final branch = MerchantShell.barBranches[i];
-          shell.goBranch(branch, initialLocation: branch == shell.currentIndex);
-        },
-        items: [
-          const NavItem(LucideIcons.layoutGrid, 'POS'),
-          const NavItem(LucideIcons.users, 'Customers'),
-          const NavItem(LucideIcons.receipt, 'Sales'),
-          // New online orders are counted here: Orders lives inside Shop.
-          NavItem(LucideIcons.store, 'Shop', badge: pending),
-        ],
+        onTap: goTab,
+        items: items,
       ),
     );
   }

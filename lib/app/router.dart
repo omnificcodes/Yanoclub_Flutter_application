@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/widgets/desktop.dart';
 import '../core/widgets/transitions.dart';
 import '../features/auth/auth_flow.dart';
 import '../features/auth/business_register_screen.dart';
@@ -90,8 +91,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [GoRoute(path: '/merchant/shop', builder: (c, s) => const MerchantShopScreen())]),
         ],
       ),
-      GoRoute(path: '/merchant/sale', pageBuilder: (c, s) => MaterialPage(fullscreenDialog: true, child: NewSaleScreen(customerId: int.tryParse(s.uri.queryParameters['customer'] ?? '')))),
-      GoRoute(path: '/merchant/scan', pageBuilder: (c, s) => const MaterialPage(fullscreenDialog: true, child: ScanScreen())),
+      GoRoute(path: '/merchant/sale', pageBuilder: (c, s) => MaterialPage(fullscreenDialog: true, child: DesktopCentered(child: NewSaleScreen(customerId: int.tryParse(s.uri.queryParameters['customer'] ?? ''))))),
+      GoRoute(path: '/merchant/scan', pageBuilder: (c, s) => const MaterialPage(fullscreenDialog: true, child: DesktopCentered(child: ScanScreen()))),
       GoRoute(path: '/merchant/customers/:id', pageBuilder: (c, s) => appPage(s, MerchantCustomerDetailScreen(customerId: int.tryParse(s.pathParameters['id'] ?? '') ?? 0))),
       GoRoute(path: '/merchant/rewards/new-stamp-card', pageBuilder: (c, s) => appPage(s, const CreateStampCardScreen())),
       GoRoute(path: '/merchant/products', pageBuilder: (c, s) => appPage(s, const ProductsScreen())),

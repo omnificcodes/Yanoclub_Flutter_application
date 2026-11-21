@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'desktop.dart';
+
 /// The one route transition used for detail screens: a short fade with a
 /// slight rise (240 ms, easeOutCubic). Shell tabs switch instantly, full-screen
 /// flows keep Material's dialog transition. When the OS asks for reduced
@@ -10,7 +12,8 @@ import 'package:go_router/go_router.dart';
 CustomTransitionPage<T> appPage<T>(GoRouterState state, Widget child) {
   return CustomTransitionPage<T>(
     key: state.pageKey,
-    child: child,
+    // Phone-designed pages open as a centred panel on the merchant desktop layout.
+    child: DesktopCentered(child: child),
     transitionDuration: const Duration(milliseconds: 240),
     reverseTransitionDuration: const Duration(milliseconds: 200),
     transitionsBuilder: (context, animation, secondaryAnimation, child) {

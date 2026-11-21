@@ -327,6 +327,7 @@ Future<T?> showAppSheet<T>(BuildContext context, {required Widget child, bool sc
     isScrollControlled: true,
     useSafeArea: true,
     useRootNavigator: true, // above the tab shell, so the floating nav never overlaps a sheet
+    constraints: const BoxConstraints(maxWidth: 560), // centred, not edge to edge, on a desktop window
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: scrollable ? SingleChildScrollView(padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xxl), child: child) : child,

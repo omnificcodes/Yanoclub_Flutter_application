@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_theme.dart';
 import '../core/widgets/common.dart';
+import '../core/widgets/desktop.dart';
 import '../features/auth/session_controller.dart';
 import '../features/push/push_providers.dart';
 import 'router.dart';
@@ -34,7 +35,7 @@ class YanoClubApp extends ConsumerWidget {
             listenable: router.routerDelegate,
             builder: (_, __) {
               final path = router.routerDelegate.currentConfiguration.uri.path;
-              return _PhoneFrame(fullBleed: path.startsWith('/auth'), child: child ?? const SizedBox.shrink());
+              return _PhoneFrame(fullBleed: path.startsWith('/auth'), desktop: path.startsWith('/merchant'), child: child ?? const SizedBox.shrink());
             },
           ),
         );
@@ -66,9 +67,13 @@ class _Splash extends StatelessWidget {
 /// On wide screens (desktop browser, tablet landscape) the app renders inside a
 /// centred phone-sized frame so the layout is identical to the mobile app.
 class _PhoneFrame extends StatelessWidget {
-  const _PhoneFrame({required this.child, this.fullBleed = false});
+  const _PhoneFrame({required this.child, this.fullBleed = false, this.desktop = false});
   final Widget child;
   final bool fullBleed;
+
+  /// The merchant side: on a desktop-sized window it lays itself out across the full width
+  /// (top bar and billing desk) instead of sitting in the phone frame.
+  final bool desktop;
 
   static const double _maxWidth = 430;
   static const double _breakpoint = 640;
@@ -77,6 +82,7 @@ class _PhoneFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, c) {
       if (fullBleed || c.maxWidth < _breakpoint) return child;
+      if (desktop && c.maxWidth >= kDesktopBreakpoint) return child;
       final mq = MediaQuery.of(context);
       final height = c.maxHeight;
       return ColoredBox(

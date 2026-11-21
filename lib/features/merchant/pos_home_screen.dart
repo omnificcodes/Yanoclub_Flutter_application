@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/desktop.dart';
 import '../../core/widgets/motion.dart';
 import '../../core/widgets/skeleton.dart';
 import '../../core/widgets/states.dart';
@@ -14,6 +15,7 @@ import '../../shared/repositories/merchant_repository.dart';
 import '../auth/session_controller.dart';
 import 'industry.dart';
 import 'merchant_providers.dart';
+import 'sale_screen.dart';
 import 'transactions_screen.dart';
 
 class PosHomeScreen extends ConsumerWidget {
@@ -27,6 +29,8 @@ class PosHomeScreen extends ConsumerWidget {
     final recent = ref.watch(recentCustomersProvider);
     final t = Theme.of(context).textTheme;
     if (m == null) return const SizedBox.shrink();
+    // Desktop: the POS tab is the billing desk itself (items on the left, the live bill on the right).
+    if (DesktopScope.of(context)) return const NewSaleScreen(desk: true);
     final industry = IndustryTheme.of(m.category);
 
     return Scaffold(

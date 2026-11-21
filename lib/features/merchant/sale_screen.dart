@@ -13,6 +13,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/debouncer.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/desktop.dart';
 import '../../core/widgets/motion.dart';
 import '../../core/widgets/skeleton.dart';
 import '../../core/widgets/states.dart';
@@ -25,6 +26,8 @@ import 'industry.dart';
 import 'merchant_providers.dart';
 import 'payment_methods.dart';
 import 'sale_fields_form.dart';
+
+part 'sale_desk.dart';
 
 /// New sale: bill (items or a typed amount) → customer → confirm → server result.
 ///
@@ -41,8 +44,12 @@ import 'sale_fields_form.dart';
 ///    AFTER the sale is confirmed, through their own existing endpoints, and
 ///    each reports its own result; a failed extra never undoes the sale.
 class NewSaleScreen extends ConsumerStatefulWidget {
-  const NewSaleScreen({super.key, this.customerId});
+  const NewSaleScreen({super.key, this.customerId, this.desk = false});
   final int? customerId;
+
+  /// Desktop billing desk: the same sale, laid out as one screen (items on the left, the live
+  /// bill on the right) instead of the phone's steps. Lives in the POS tab, so it has no app bar.
+  final bool desk;
   @override
   ConsumerState<NewSaleScreen> createState() => _NewSaleScreenState();
 }
@@ -188,6 +195,12 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
     final currency = ref.read(sessionProvider).value?.merchant?.currency ?? '₹';
     final picked = await showAppSheet<HeldSale>(context, child: HeldSalesSheet(currency: currency, totalOf: _heldTotal));
     if (picked == null || !mounted) return;
+    _resume(picked);
+  }
+
+  /// Bring a held bill back as the current one.
+  void _resume(HeldSale picked) {
+    if (_submitting) return;
     // The bill being built is not lost: it takes the resumed one's place on hold.
     final current = _billStarted ? _snapshot() : null;
     final held = ref.read(heldSalesProvider.notifier);
@@ -234,6 +247,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.desk) HardwareKeyboard.instance.addHandler(_onDeskKey);
     if (widget.customerId != null) {
       final recent = ref.read(recentCustomersProvider).where((c) => c.id == widget.customerId).firstOrNull;
       if (recent != null) {
@@ -263,7 +277,9 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
 
   @override
   void dispose() {
+    if (widget.desk) HardwareKeyboard.instance.removeHandler(_onDeskKey);
     _previewDebounce.dispose();
+    _deskSearchFocus.dispose();
     super.dispose();
   }
 
@@ -348,6 +364,18 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
       setState(() {
         _customer = c;
         _stampCard = null; // eligible cards differ per customer; never carry a pick over
+        _stage = _Stage.confirm;
+      });
+    }
+  }
+
+  Future<void> _scanCustomer() async {
+    final c = await context.push<PosCustomer>('/merchant/scan?return=1');
+    if (c != null && mounted) {
+      ref.read(recentCustomersProvider.notifier).push(c);
+      setState(() {
+        _customer = c;
+        _stampCard = null;
         _stage = _Stage.confirm;
       });
     }
@@ -459,6 +487,141 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
     }
   }
 
+  // ── Desktop billing desk ─────────────────────────────────────────────────
+  final _deskSearchFocus = FocusNode(debugLabel: 'desk item search');
+
+  Widget _buildDesk(BuildContext context, String currency, AsyncValue<Catalog> catalog, _BillSummary summary) {
+    final customer = _customer;
+    final held = ref.watch(heldSalesProvider);
+    final done = _stage == _Stage.done && _result != null && customer != null;
+    final itemsMode = _mode == _BillMode.items;
+    // What still stops the sale, said on the button itself.
+    final blocked = !_billOk ? (itemsMode ? 'Add items to the bill' : 'Enter the bill amount') : (customer == null ? 'Add the customer' : null);
+
+    final panel = done
+        ? _DoneStage(
+            currency: currency,
+            summary: summary,
+            customer: customer,
+            result: _result!,
+            extras: _extraResults,
+            extrasPending: _extrasRunning,
+            extrasExpected: [if (_stampCard != null || (_result?.stampCards.isNotEmpty ?? false)) 'stamp', if (_cashback != null) 'cashback', if (_voucher != null) 'voucher'],
+            onRetryExtra: (kind) => _runExtras(only: kind),
+            onAnother: _reset,
+            payment: _paymentOptions.where((o) => o.key == _payment).firstOrNull,
+            onOpenCustomer: () => context.push('/merchant/customers/${customer.id}'),
+          )
+        : _ConfirmStage(
+            currency: currency,
+            summary: summary,
+            customer: customer,
+            preview: _preview,
+            error: _error,
+            submitting: _submitting,
+            onSubmit: _submit,
+            onChangeCustomer: _pickCustomer,
+            onScanCustomer: _scanCustomer,
+            staffId: _staffId,
+            onStaff: (id) => setState(() => _staffId = id),
+            stampCard: _stampCard,
+            cashback: _cashback,
+            voucher: _voucher,
+            onStampCard: (v) => setState(() => _stampCard = v),
+            onCashback: (v) => setState(() => _cashback = v),
+            onVoucher: (v) => setState(() => _voucher = v),
+            saleFieldValues: _saleFieldValues,
+            showSaleFieldErrors: _showSaleFieldErrors,
+            onSaleField: (k, v) => setState(() => _saleFieldValues[k] = v),
+            paymentOptions: _paymentOptions,
+            payment: _payment,
+            onPayment: (k) => setState(() => _paymentPick = k),
+            onDiscount: _discountEnabled && _gross >= 2 ? _editDiscount : null,
+            onExtra: _editExtra,
+            onQty: itemsMode ? _setQty : null,
+            blockedLabel: blocked,
+            blockedAction: _billOk && customer == null ? _pickCustomer : null,
+            desk: true,
+          );
+
+    return ColoredBox(
+          color: kDeskBackground,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            // While another tab is in front this tab is kept alive in a narrower column:
+            // the desk keeps its own minimum width there instead of squeezing.
+            child: LayoutBuilder(builder: (context, box) {
+              final width = box.maxWidth < 1020 ? 1020.0 : box.maxWidth;
+              return OverflowBox(alignment: Alignment.topLeft, minWidth: width, maxWidth: width, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(
+                child: _DeskItems(
+                  key: ValueKey('desk-items-$_billEpoch'),
+                  currency: currency,
+                  mode: _mode,
+                  onMode: (mode) {
+                    setState(() => _mode = mode);
+                    _refreshPreview();
+                  },
+                  catalog: catalog,
+                  lines: _lines,
+                  onAdd: _addItem,
+                  onQty: _setQty,
+                  onCustomLine: _addCustomLine,
+                  onClear: _lines.isEmpty ? null : () { setState(_lines.clear); _refreshPreview(); },
+                  amountText: _amountText,
+                  onAmountChanged: _onAmountChanged,
+                  onRetryCatalog: () => ref.invalidate(merchantCatalogProvider),
+                  searchFocus: _deskSearchFocus,
+                  locked: done,
+                ),
+              ),
+              const SizedBox(width: 20),
+              SizedBox(
+                width: 440,
+                child: _DeskBillPanel(
+                  title: done ? 'Sale recorded' : 'Current bill',
+                  currency: currency,
+                  held: held,
+                  heldTotal: _heldTotal,
+                  onResume: done ? null : _resume,
+                  onRemoveHeld: (h) => ref.read(heldSalesProvider.notifier).remove(h.id),
+                  onHold: !done && _billStarted && !_submitting ? _hold : null,
+                  child: panel,
+                ),
+              ),
+            ]));
+            }),
+          ),
+    );
+  }
+
+  /// F2 customer, F3 search, F4 hold, Ctrl+Enter confirm. Listened for on the keyboard itself
+  /// (not through the focus tree) so they work whatever was clicked last, but only while the
+  /// desk is what the cashier is looking at: its tab in front and nothing opened over it.
+  bool _onDeskKey(KeyEvent event) {
+    if (!mounted || event is! KeyDownEvent) return false;
+    if (!TickerMode.of(context) || Navigator.of(context, rootNavigator: true).canPop()) return false;
+    final key = event.logicalKey;
+    final done = _stage == _Stage.done;
+    if (key == LogicalKeyboardKey.f2) {
+      if (!done) _pickCustomer();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.f3) {
+      _deskSearchFocus.requestFocus();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.f4) {
+      if (!done) _hold();
+      return true;
+    }
+    if ((key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) && HardwareKeyboard.instance.isControlPressed) {
+      if (!done && _billOk && _customer != null) _submit();
+      return true;
+    }
+    return false;
+  }
+
   void _reset() => setState(() {
         _stage = _Stage.bill;
         _amountText = '';
@@ -487,6 +650,8 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
     final catalog = ref.watch(merchantCatalogProvider);
     final summary = _summary;
     final heldCount = ref.watch(heldSalesProvider).length;
+
+    if (widget.desk) return _buildDesk(context, currency, catalog, summary);
 
     return PopScope(
       canPop: _stage == _Stage.bill || _stage == _Stage.done,
@@ -578,13 +743,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
                   onNext: _billOk ? _next : null,
                   onRetryCatalog: () => ref.invalidate(merchantCatalogProvider),
                 ),
-              _Stage.customer => _CustomerStage(onPick: _pickCustomer, onScan: () async {
-                  final c = await context.push<PosCustomer>('/merchant/scan?return=1');
-                  if (c != null) {
-                    ref.read(recentCustomersProvider.notifier).push(c);
-                    setState(() { _customer = c; _stage = _Stage.confirm; });
-                  }
-                }),
+              _Stage.customer => _CustomerStage(onPick: _pickCustomer, onScan: _scanCustomer),
               _Stage.confirm => _ConfirmStage(
                   currency: currency,
                   summary: summary,
@@ -838,7 +997,7 @@ class _ModeTab extends StatelessWidget {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(icon, size: 15, color: color),
             const SizedBox(width: 7),
-            Text(label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: color, letterSpacing: -0.1)),
+            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: color, letterSpacing: -0.1))),
           ]),
         ),
       ),
@@ -901,7 +1060,24 @@ class _ItemPicker extends StatelessWidget {
     required this.onAdd,
     required this.onQty,
     required this.onCustomLine,
+    this.showBill = true,
+    this.searchFocus,
+    this.tileWidth = 180,
+    this.tileHeight = 124,
+    this.sidePadding = Space.page,
+    this.sections = false,
   });
+
+  /// Desktop desk: an "All" chip (category -1) that lists every category at once, each under
+  /// its own heading, so the whole menu is on screen without tapping through the chips.
+  final bool sections;
+
+  /// The running bill under the grid. Off on the desktop desk, where the bill has its own panel.
+  final bool showBill;
+  final FocusNode? searchFocus;
+  final double tileWidth;
+  final double tileHeight;
+  final double sidePadding;
   final Catalog catalog;
   final String currency;
   final int category;
@@ -924,18 +1100,21 @@ class _ItemPicker extends StatelessWidget {
         ? [for (final c in cats) ...c.items.where((i) => i.name.toLowerCase().contains(q))]
         : (cats.isEmpty ? const <CatalogItem>[] : cats[category.clamp(0, cats.length - 1)].items);
     final qtyFor = {for (final l in lines) if (l.itemId != null) l.itemId!: l.qty};
+    // Every category on screen at once (desktop desk, "All" chip).
+    final all = sections && category < 0;
 
     return CustomScrollView(
       physics: const BouncingScrollPhysics(),
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
+            padding: EdgeInsets.fromLTRB(sidePadding, 0, sidePadding, Space.md),
             child: Container(
               height: 48,
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(Radii.pill), border: Border.all(color: AppColors.hairline), boxShadow: Shadows.card),
               child: TextField(
                 controller: searchController,
+                focusNode: searchFocus,
                 onChanged: onSearch,
                 textAlignVertical: TextAlignVertical.center,
                 style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
@@ -962,14 +1141,18 @@ class _ItemPicker extends StatelessWidget {
               height: 40,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: Space.page),
-                itemCount: cats.length + 1,
+                padding: EdgeInsets.symmetric(horizontal: sidePadding),
+                itemCount: cats.length + 1 + (sections ? 1 : 0),
                 separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (_, i) {
+                itemBuilder: (_, n) {
+                  if (sections && n == 0) {
+                    return _CategoryChip(label: 'All', count: catalog.itemCount, active: all, onTap: () => onCategory(-1));
+                  }
+                  final i = sections ? n - 1 : n;
                   if (i == cats.length) {
                     return _CategoryChip(label: 'Custom', icon: LucideIcons.plus, active: false, onTap: onCustomLine);
                   }
-                  final active = i == category.clamp(0, cats.length - 1);
+                  final active = !all && i == category.clamp(0, cats.length - 1);
                   return _CategoryChip(label: cats[i].name, count: cats[i].items.length, active: active, onTap: () => onCategory(i));
                 },
               ),
@@ -977,17 +1160,44 @@ class _ItemPicker extends StatelessWidget {
           ),
         if (searching && items.isEmpty)
           SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(Space.xl), child: Text('No item matches "$search".', textAlign: TextAlign.center, style: t.bodyMedium?.copyWith(color: AppColors.slate500)))),
+        if (all && !searching)
+          for (final c in cats) ...[
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(sidePadding, Space.xl, sidePadding, Space.md),
+                child: Row(children: [
+                  Text(c.name, style: t.titleMedium?.copyWith(fontSize: 16)),
+                  const SizedBox(width: 8),
+                  Text('${c.items.length}', style: t.bodySmall?.copyWith(color: AppColors.slate400, fontWeight: FontWeight.w700)),
+                  const SizedBox(width: 12),
+                  const Expanded(child: Divider(height: 1, color: AppColors.hairline)),
+                ]),
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: sidePadding),
+              sliver: SliverGrid(
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: tileWidth, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: tileHeight),
+                delegate: SliverChildBuilderDelegate(
+                  (_, i) => _ItemTile(item: c.items[i], currency: currency, qty: qtyFor[c.items[i].id] ?? 0, onTap: () => onAdd(c.items[i]), index: i),
+                  childCount: c.items.length,
+                ),
+              ),
+            ),
+          ]
+        else
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, Space.sm),
+          padding: EdgeInsets.fromLTRB(sidePadding, Space.lg, sidePadding, Space.sm),
           sliver: SliverGrid(
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 180, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: 124),
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: tileWidth, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: tileHeight),
             delegate: SliverChildBuilderDelegate(
               (_, i) => _ItemTile(item: items[i], currency: currency, qty: qtyFor[items[i].id] ?? 0, onTap: () => onAdd(items[i]), index: i),
               childCount: items.length,
             ),
           ),
         ),
-        if (lines.isNotEmpty) ...[
+        if (sections) const SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
+        if (showBill && lines.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(Space.page, Space.lg, Space.page, Space.sm),
@@ -1012,7 +1222,7 @@ class _ItemPicker extends StatelessWidget {
               ),
             ),
           ),
-        ] else
+        ] else if (showBill)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, Space.xl),
@@ -1357,7 +1567,13 @@ class _BigChoice extends StatelessWidget {
 
 /// Itemised receipt block shared by confirm and result.
 class _ReceiptCard extends StatelessWidget {
-  const _ReceiptCard({required this.summary, required this.currency, this.onDiscount, this.onExtra});
+  const _ReceiptCard({required this.summary, required this.currency, this.onDiscount, this.onExtra, this.onQty, this.emptyHint});
+
+  /// Desktop desk: the bill is built right here, so each item line gets its quantity stepper.
+  final void Function(int index, int qty)? onQty;
+
+  /// Shown instead of the lines while the bill is still empty.
+  final String? emptyHint;
 
   /// Set on the confirm step, where a discount can be added or changed.
   final VoidCallback? onDiscount;
@@ -1374,6 +1590,31 @@ class _ReceiptCard extends StatelessWidget {
       shadow: false,
       padding: const EdgeInsets.all(Space.lg),
       child: Column(children: [
+        if (emptyHint != null && !s.hasLines)
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.md),
+            child: Row(children: [
+              const Icon(LucideIcons.mousePointerClick, size: 18, color: AppColors.slate400),
+              const SizedBox(width: Space.md),
+              Expanded(child: Text(emptyHint!, style: t.bodySmall?.copyWith(color: AppColors.slate500, fontWeight: FontWeight.w600))),
+            ]),
+          ),
+        if (onQty != null)
+          for (var i = 0; i < s.lines.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(s.lines[i].name, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text('${Fmt.money(s.lines[i].price, currency: currency)} each', style: t.bodySmall?.copyWith(color: AppColors.slate500, fontSize: 11.5)),
+                  ]),
+                ),
+                _QtyStepper(qty: s.lines[i].qty, onChanged: (q) => onQty!(i, q)),
+                SizedBox(width: 74, child: Text(Fmt.money(s.lines[i].total, currency: currency), textAlign: TextAlign.right, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w800))),
+              ]),
+            )
+        else
         for (final l in s.lines)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
@@ -1788,7 +2029,27 @@ class _ConfirmStage extends ConsumerWidget {
     required this.onPayment,
     this.onDiscount,
     this.onExtra,
+    this.onScanCustomer,
+    this.onQty,
+    this.blockedLabel,
+    this.blockedAction,
+    this.desk = false,
   });
+
+  /// Desktop desk: the bill comes straight after the customer (it is being built here), and
+  /// the amount to pay stays in view above the button while the panel scrolls.
+  final bool desk;
+
+  /// Desktop desk only: scan the customer's QR while none is chosen yet.
+  final VoidCallback? onScanCustomer;
+
+  /// Desktop desk only: change an item's quantity on the bill itself.
+  final void Function(int index, int qty)? onQty;
+
+  /// Desktop desk only: why the sale cannot be confirmed yet ("Add the customer"). Shown on the
+  /// button, which then runs [blockedAction] (or is disabled without one).
+  final String? blockedLabel;
+  final VoidCallback? blockedAction;
 
   /// Opens the discount sheet; null when the server cannot store a discount.
   final VoidCallback? onDiscount;
@@ -1803,7 +2064,10 @@ class _ConfirmStage extends ConsumerWidget {
   final void Function(String key, String value) onSaleField;
   final String currency;
   final _BillSummary summary;
-  final PosCustomer customer;
+
+  /// Always set on the phone (the step comes after choosing the customer). On the desktop
+  /// desk the bill can be built first, so it may still be null.
+  final PosCustomer? customer;
   final RewardPreview? preview;
   final ApiException? error;
   final bool submitting;
@@ -1824,18 +2088,26 @@ class _ConfirmStage extends ConsumerWidget {
     final staff = ref.watch(merchantStaffProvider).value ?? const [];
     final saleFields = ref.watch(merchantCatalogProvider).value?.saleFields ?? const <SaleField>[];
     final extrasCount = [stampCard, cashback, voucher].where((e) => e != null).length;
+    final customer = this.customer;
+    final memory = customer == null ? null : ref.watch(merchantCustomerSaleFieldsProvider(customer.id)).value;
     return Column(children: [
       Expanded(
         child: ListView(
           padding: const EdgeInsets.all(Space.page),
           children: [
-            _CustomerStrip(customer: customer, onChange: onChangeCustomer),
+            customer != null ? _CustomerStrip(customer: customer, onChange: onChangeCustomer) : _AddCustomerCard(onFind: onChangeCustomer, onScan: onScanCustomer),
+            if (desk) ...[
+              const SizedBox(height: Space.md),
+              _ReceiptCard(summary: summary, currency: currency, onDiscount: onDiscount, onExtra: onExtra, onQty: onQty, emptyHint: 'Pick items on the left. The bill builds up here.'),
+            ],
             if (saleFields.isNotEmpty) ...[
               const SizedBox(height: Space.md),
-              SaleFieldsForm(fields: saleFields, values: saleFieldValues, onChanged: onSaleField, showErrors: showSaleFieldErrors, suggestions: ref.watch(merchantCustomerSaleFieldsProvider(customer.id)).value?.values ?? const {}, sets: ref.watch(merchantCustomerSaleFieldsProvider(customer.id)).value?.sets ?? const []),
+              SaleFieldsForm(fields: saleFields, values: saleFieldValues, onChanged: onSaleField, showErrors: showSaleFieldErrors, suggestions: memory?.values ?? const {}, sets: memory?.sets ?? const []),
             ],
-            const SizedBox(height: Space.lg),
-            _ReceiptCard(summary: summary, currency: currency, onDiscount: onDiscount, onExtra: onExtra),
+            if (!desk) ...[
+              const SizedBox(height: Space.lg),
+              _ReceiptCard(summary: summary, currency: currency, onDiscount: onDiscount, onExtra: onExtra),
+            ],
             // How the customer is paying: Cash unless the cashier picks another. Chosen here,
             // on the review step, so the bill screen stays about the items.
             if (paymentOptions.isNotEmpty) ...[
@@ -1847,7 +2119,7 @@ class _ConfirmStage extends ConsumerWidget {
                   if (paymentOptions.where((o) => o.key == payment).firstOrNull?.pending ?? false)
                     Padding(
                       padding: const EdgeInsets.only(top: Space.sm),
-                      child: Text('${customer.name} pays later. The sale is recorded now and stays under Pending in Sales until you mark it paid.', style: t.bodySmall?.copyWith(color: AppColors.warning, fontWeight: FontWeight.w600)),
+                      child: Text('${customer?.name ?? 'The customer'} pays later. The sale is recorded now and stays under Pending in Sales until you mark it paid.', style: t.bodySmall?.copyWith(color: AppColors.warning, fontWeight: FontWeight.w600)),
                     ),
                 ]),
               ),
@@ -1855,9 +2127,12 @@ class _ConfirmStage extends ConsumerWidget {
             const SizedBox(height: Space.md),
             if (preview != null) _PreviewCard(preview: preview!, currency: currency),
             const SizedBox(height: Space.md),
-            StampCardPicker(customerId: customer.id, selected: stampCard, onChanged: onStampCard),
-            const SizedBox(height: Space.md),
-            _ExtrasCard(stampCard: stampCard, cashback: cashback, voucher: voucher, onStampCard: onStampCard, onCashback: onCashback, onVoucher: onVoucher),
+            // Stamps, cashback and vouchers go to a customer: offered once one is chosen.
+            if (customer != null) ...[
+              StampCardPicker(customerId: customer.id, selected: stampCard, onChanged: onStampCard),
+              const SizedBox(height: Space.md),
+              _ExtrasCard(stampCard: stampCard, cashback: cashback, voucher: voucher, onStampCard: onStampCard, onCashback: onCashback, onVoucher: onVoucher),
+            ],
             if (staff.isNotEmpty) ...[
               const SizedBox(height: Space.lg),
               DropdownButtonFormField<int?>(
@@ -1887,15 +2162,43 @@ class _ConfirmStage extends ConsumerWidget {
           ],
         ),
       ),
+      if (desk)
+        Container(
+          key: const ValueKey('desk-total'),
+          padding: const EdgeInsets.fromLTRB(Space.page, Space.md, Space.page, Space.md),
+          decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.hairline))),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(summary.hasDiscount ? 'TO PAY' : 'TOTAL', style: t.labelSmall?.copyWith(color: AppColors.slate500, letterSpacing: 1.4, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 2),
+                Text(Fmt.money(summary.total, currency: currency), style: t.headlineSmall?.copyWith(fontSize: 28, letterSpacing: -0.6, height: 1.05)),
+              ]),
+            ),
+            if (preview != null && summary.total >= 1)
+              Container(
+                margin: const EdgeInsets.only(bottom: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(color: AppColors.successSoft, borderRadius: BorderRadius.circular(Radii.pill), border: Border.all(color: AppColors.success.withValues(alpha: 0.18))),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(LucideIcons.coins, size: 14, color: AppColors.success),
+                  const SizedBox(width: 6),
+                  Text('Earns ≈ ${Fmt.points(preview!.points)} pts', style: const TextStyle(color: AppColors.success, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                ]),
+              ),
+          ]),
+        ),
       Padding(
         padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.page),
-        child: GradientButton(
-          label: error == null ? (extrasCount > 0 ? 'Confirm sale + ${Fmt.plural(extrasCount, 'reward')}' : 'Confirm & add points') : 'Retry',
-          icon: LucideIcons.check,
-          loading: submitting,
-          onPressed: onSubmit,
-          gradient: AppColors.greenGradient,
-        ),
+        child: blockedLabel != null
+            ? GradientButton(key: const ValueKey('desk-blocked'), label: blockedLabel!, icon: blockedAction == null ? null : LucideIcons.userPlus, onPressed: blockedAction)
+            : GradientButton(
+                label: error == null ? (extrasCount > 0 ? 'Confirm sale + ${Fmt.plural(extrasCount, 'reward')}' : 'Confirm & add points') : 'Retry',
+                icon: LucideIcons.check,
+                loading: submitting,
+                onPressed: onSubmit,
+                gradient: AppColors.greenGradient,
+              ),
       ),
     ]);
   }
@@ -1913,7 +2216,11 @@ class _DoneStage extends StatelessWidget {
     required this.onRetryExtra,
     required this.onAnother,
     this.payment,
+    this.onOpenCustomer,
   });
+
+  /// Desktop desk: open the customer on top of the desk. The phone replaces the sale screen with it.
+  final VoidCallback? onOpenCustomer;
 
   /// How this sale was paid (null on servers without payment tracking).
   final PaymentOption? payment;
@@ -1993,7 +2300,7 @@ class _DoneStage extends StatelessWidget {
         child: Column(children: [
           GradientButton(label: 'New sale', icon: LucideIcons.plus, onPressed: onAnother),
           const SizedBox(height: Space.sm),
-          OutlinedButton(onPressed: () => context.pushReplacement('/merchant/customers/${customer.id}'), child: const Text('Open customer · redeem rewards')),
+          OutlinedButton(onPressed: onOpenCustomer ?? () => context.pushReplacement('/merchant/customers/${customer.id}'), child: const Text('Open customer · redeem rewards')),
         ]),
       ),
     ]);
