@@ -191,6 +191,56 @@ class SaleField {
       );
 }
 
+/// One thing a customer brought before, described by several sale fields together:
+/// a vehicle with its number and its name. Keys are [SaleField.key]s.
+typedef SaleFieldSet = Map<String, String>;
+
+List<SaleFieldSet> parseSaleFieldSets(dynamic v) => listOfMaps(v)
+    .map((m) => <String, String>{
+          for (final e in mapOf(m['values']).entries)
+            if (e.value != null && e.value.toString().trim().isNotEmpty) e.key: e.value.toString(),
+        })
+    .where((s) => s.isNotEmpty)
+    .toList();
+
+/// "KL 07 AB 1234 · Swift": a set on one line.
+String saleFieldSetLabel(SaleFieldSet set) => set.values.join(' · ');
+
+/// What the shop remembers of a customer's earlier sale field values.
+class SaleFieldMemory {
+  const SaleFieldMemory({this.values = const {}, this.sets = const []});
+
+  /// Earlier values per field, newest first.
+  final Map<String, List<String>> values;
+
+  /// Fields that belong together, newest first (empty on older servers).
+  final List<SaleFieldSet> sets;
+
+  static const none = SaleFieldMemory();
+
+  factory SaleFieldMemory.fromJson(Map<String, dynamic> r) {
+    final d = r['data'];
+    return SaleFieldMemory(
+      values: d is! Map
+          ? const {}
+          : {
+              for (final e in d.entries)
+                if (e.value is List) e.key.toString(): [for (final v in e.value as List) if (v != null && v.toString().trim().isNotEmpty) v.toString()],
+            },
+      sets: parseSaleFieldSets(r['sets']),
+    );
+  }
+}
+
+/// A customer found by search, with their vehicles (the one that matched first).
+class CustomerMatch {
+  const CustomerMatch({required this.customer, this.sets = const []});
+  final PosCustomer customer;
+  final List<SaleFieldSet> sets;
+
+  factory CustomerMatch.fromJson(Map<String, dynamic> j) => CustomerMatch(customer: PosCustomer.fromJson(j), sets: parseSaleFieldSets(j['sets']));
+}
+
 /// A stored sale field value with its label, for lists and receipts.
 typedef SaleFieldValue = ({String key, String label, String value});
 
@@ -529,13 +579,17 @@ class MerchantRepository {
 
   /// Sale field values this customer gave before, newest first, keyed by [SaleField.key]
   /// (the vehicle numbers of a customer with several cars). Empty on older servers.
-  Future<Map<String, List<String>>> customerSaleFieldValues(int customerId) async {
-    final d = (await _api.get('/mobile/merchant/customers/$customerId/sale-fields', query: {'key': key}))['data'];
-    if (d is! Map) return const {};
-    return {
-      for (final e in d.entries)
-        if (e.value is List) e.key.toString(): [for (final v in e.value as List) if (v != null && v.toString().trim().isNotEmpty) v.toString()],
-    };
+  Future<Map<String, List<String>>> customerSaleFieldValues(int customerId) async => (await customerSaleFieldMemory(customerId)).values;
+
+  /// Everything the shop remembers about what this customer brought before: single values per
+  /// field, and the fields that belong together (a vehicle's number and name) as [SaleFieldMemory.sets].
+  Future<SaleFieldMemory> customerSaleFieldMemory(int customerId) async =>
+      SaleFieldMemory.fromJson(await _api.get('/mobile/merchant/customers/$customerId/sale-fields', query: {'key': key}));
+
+  /// Customers of this shop matching a name, a mobile number or a vehicle (number or name).
+  Future<List<CustomerMatch>> searchCustomers(String q, {CancelToken? cancelToken}) async {
+    final r = await _api.get('/mobile/merchant/customers/search', query: {'key': key, 'q': q.trim()}, cancelToken: cancelToken);
+    return listOfMaps(r['data']).map(CustomerMatch.fromJson).toList();
   }
 
   Future<Map<String, dynamic>> recentActivity(int customerId) async =>

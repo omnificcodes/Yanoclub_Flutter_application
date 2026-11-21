@@ -1746,7 +1746,7 @@ class _ConfirmStage extends ConsumerWidget {
             _CustomerStrip(customer: customer, onChange: onChangeCustomer),
             if (saleFields.isNotEmpty) ...[
               const SizedBox(height: Space.md),
-              SaleFieldsForm(fields: saleFields, values: saleFieldValues, onChanged: onSaleField, showErrors: showSaleFieldErrors, suggestions: ref.watch(merchantCustomerSaleFieldsProvider(customer.id)).value ?? const {}),
+              SaleFieldsForm(fields: saleFields, values: saleFieldValues, onChanged: onSaleField, showErrors: showSaleFieldErrors, suggestions: ref.watch(merchantCustomerSaleFieldsProvider(customer.id)).value?.values ?? const {}, sets: ref.watch(merchantCustomerSaleFieldsProvider(customer.id)).value?.sets ?? const []),
             ],
             const SizedBox(height: Space.lg),
             _ReceiptCard(summary: summary, currency: currency, onDiscount: onDiscount),

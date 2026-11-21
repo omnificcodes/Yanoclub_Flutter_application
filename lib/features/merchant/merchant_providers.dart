@@ -22,11 +22,11 @@ final merchantClaimablesProvider = FutureProvider.family<Claimables, int>((ref, 
 final merchantCustomerStampsProvider = FutureProvider.family<List<CustomerStampCard>, int>((ref, customerId) => merchantRepo(ref).customerStampCards(customerId));
 final merchantCustomerActivityProvider = FutureProvider.family<Map<String, dynamic>, int>((ref, customerId) => merchantRepo(ref).recentActivity(customerId));
 /// Sale field values a customer used before (their vehicle numbers). A failure just means no suggestions.
-final merchantCustomerSaleFieldsProvider = FutureProvider.family<Map<String, List<String>>, int>((ref, customerId) async {
+final merchantCustomerSaleFieldsProvider = FutureProvider.family<SaleFieldMemory, int>((ref, customerId) async {
   try {
-    return await merchantRepo(ref).customerSaleFieldValues(customerId);
+    return await merchantRepo(ref).customerSaleFieldMemory(customerId);
   } catch (_) {
-    return const {};
+    return SaleFieldMemory.none;
   }
 });
 final merchantCustomerSummaryProvider = FutureProvider.family<CustomerSummary, int>((ref, customerId) => merchantRepo(ref).customerSummary(customerId));

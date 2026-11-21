@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yanoclub_flutter/core/network/api_client.dart';
 import 'package:yanoclub_flutter/core/theme/app_theme.dart';
 import 'package:yanoclub_flutter/features/auth/session_controller.dart';
+import 'package:yanoclub_flutter/features/merchant/customers_screens.dart';
 import 'package:yanoclub_flutter/features/merchant/held_sales.dart';
 import 'package:yanoclub_flutter/features/merchant/merchant_providers.dart';
 import 'package:yanoclub_flutter/features/merchant/sale_screen.dart';
@@ -19,7 +21,7 @@ import 'api_client_test.dart' show FakeAdapter, FakeTokens;
 /// At the counter: a bill put on hold and picked up later, a discount on the bill,
 /// and the vehicle numbers a customer used before.
 
-Map<String, dynamic> _catalogJson({bool discount = true, bool vehicle = true}) => {
+Map<String, dynamic> _catalogJson({bool discount = true, bool vehicle = true, bool vehicleName = false}) => {
       'currency': '₹',
       'tax_enabled': false,
       'categories': [
@@ -35,19 +37,23 @@ Map<String, dynamic> _catalogJson({bool discount = true, bool vehicle = true}) =
       if (vehicle)
         'sale_fields': [
           {'key': 'vehicle_number', 'label': 'Vehicle number', 'type': 'text', 'required': false, 'max': 20, 'uppercase': true},
+          if (vehicleName) {'key': 'vehicle_name', 'label': 'Vehicle name', 'type': 'text', 'required': false, 'max': 40, 'placeholder': 'Swift, Innova, Activa'},
         ],
       if (discount) 'discount_enabled': true,
     };
 
 class _Repo extends MerchantRepository {
-  _Repo({this.discount = true, this.vehicles = const ['KL 07 AB 1234', 'KL 11 Z 9']}) : super(ApiClient(FakeTokens('t')), 'KEY12345');
+  _Repo({this.discount = true, this.vehicles = const ['KL 07 AB 1234', 'KL 11 Z 9'], this.sets = const [], this.vehicleName = false}) : super(ApiClient(FakeTokens('t')), 'KEY12345');
+  final List<SaleFieldSet> sets;
+  final bool vehicleName;
+  final List<String> searches = [];
   final bool discount;
   final List<String> vehicles;
   final List<Map<String, dynamic>> sales = [];
   final List<double> previews = [];
 
   @override
-  Future<Catalog> catalog() async => Catalog.fromJson(_catalogJson(discount: discount));
+  Future<Catalog> catalog() async => Catalog.fromJson(_catalogJson(discount: discount, vehicleName: vehicleName));
   @override
   Future<RewardPreview> preview(double amount) async {
     previews.add(amount);
@@ -61,7 +67,14 @@ class _Repo extends MerchantRepository {
   @override
   Future<RewardsMenu> rewardsMenu() async => const RewardsMenu(currency: '₹');
   @override
-  Future<Map<String, List<String>>> customerSaleFieldValues(int customerId) async => vehicles.isEmpty ? const {} : {'vehicle_number': vehicles};
+  Future<SaleFieldMemory> customerSaleFieldMemory(int customerId) async => SaleFieldMemory(values: vehicles.isEmpty ? const {} : {'vehicle_number': vehicles}, sets: sets);
+  @override
+  Future<List<CustomerMatch>> searchCustomers(String q, {CancelToken? cancelToken}) async {
+    searches.add(q);
+    return q.toLowerCase().contains('kl07') || q.toLowerCase().contains('swift')
+        ? [CustomerMatch(customer: _customer(9, 'Pranav'), sets: const [{'vehicle_number': 'KL 07 AB 1234', 'vehicle_name': 'Swift'}, {'vehicle_number': 'KL 11 Z 9'}])]
+        : const [];
+  }
 
   @override
   Future<SaleResult> recordSale({
@@ -307,6 +320,110 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('sale-field-vehicle_number')), findsOneWidget);
       expect(find.text('Used before'), findsNothing);
+      await _close(tester);
+    });
+  });
+
+  group("vehicle name and the customer's vehicles", () {
+    test('vehicles parse as number and name together; an older server sends none', () {
+      final m = SaleFieldMemory.fromJson({
+        'data': {'vehicle_number': ['KL 07 AB 1234'], 'vehicle_name': ['Swift']},
+        'sets': [
+          {'set': 'vehicle', 'values': {'vehicle_number': 'KL 07 AB 1234', 'vehicle_name': 'Swift'}},
+          {'set': 'vehicle', 'values': {'vehicle_number': 'KL 11 Z 9', 'vehicle_name': ''}},
+          {'set': 'vehicle', 'values': {}},
+          'junk',
+        ],
+      });
+      expect(m.sets, [{'vehicle_number': 'KL 07 AB 1234', 'vehicle_name': 'Swift'}, {'vehicle_number': 'KL 11 Z 9'}]);
+      expect([saleFieldSetLabel(m.sets[0]), saleFieldSetLabel(m.sets[1])], ['KL 07 AB 1234 · Swift', 'KL 11 Z 9']);
+      expect(SaleFieldMemory.fromJson({'data': []}).sets, isEmpty);
+
+      final hit = CustomerMatch.fromJson({'id': 9, 'name': 'Pranav', 'total_rewards': 10, 'user': {'phone': '9876505313', 'country_code': '91'}, 'sets': [{'set': 'vehicle', 'values': {'vehicle_number': 'KL 07 AB 1234'}}]});
+      expect([hit.customer.id, hit.customer.phone, hit.sets.single['vehicle_number']], [9, '9876505313', 'KL 07 AB 1234']);
+    });
+
+    testWidgets('one tap on a vehicle fills its number and name; picking one without a name clears the name', (tester) async {
+      _phone(tester);
+      final repo = _Repo(vehicleName: true, sets: const [{'vehicle_number': 'KL 07 AB 1234', 'vehicle_name': 'Swift'}, {'vehicle_number': 'KL 11 Z 9'}]);
+      await _open(tester, repo);
+      await tester.tap(find.text('HATCHBACKS').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review sale'));
+      await tester.pumpAndSettle();
+
+      String text(String key) => tester.widget<TextField>(find.byKey(ValueKey('sale-field-$key'))).controller!.text;
+      expect(find.byKey(const ValueKey('sale-field-vehicle_name')), findsOneWidget);
+      expect(find.text('Used before'), findsOneWidget, reason: 'one row of vehicles, not one per field');
+
+      await tester.tap(find.byKey(const ValueKey('sale-field-set-KL 07 AB 1234')));
+      await tester.pumpAndSettle();
+      expect([text('vehicle_number'), text('vehicle_name')], ['KL 07 AB 1234', 'Swift']);
+
+      await tester.tap(find.byKey(const ValueKey('sale-field-set-KL 11 Z 9')));
+      await tester.pumpAndSettle();
+      expect([text('vehicle_number'), text('vehicle_name')], ['KL 11 Z 9', '']);
+
+      // A new vehicle is simply typed, with its name.
+      await tester.enterText(find.byKey(const ValueKey('sale-field-vehicle_number')), 'KL 55 X 77');
+      await tester.enterText(find.byKey(const ValueKey('sale-field-vehicle_name')), 'Innova');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm & add points'));
+      await tester.pumpAndSettle();
+      expect(repo.sales.single['extra'], {'vehicle_number': 'KL 55 X 77', 'vehicle_name': 'Innova'});
+      await _close(tester);
+    });
+
+    testWidgets('Customers: typing a vehicle number finds the customer and shows which vehicle matched', (tester) async {
+      _phone(tester, size: const Size(360, 700));
+      final repo = _Repo();
+      final container = ProviderContainer(overrides: [merchantRepositoryProvider.overrideWithValue(repo), sessionProvider.overrideWith(_FixedSession.new)]);
+      addTearDown(container.dispose);
+      await container.read(sessionProvider.future);
+      await container.read(merchantCatalogProvider.future);
+      await tester.pumpWidget(UncontrolledProviderScope(container: container, child: MaterialApp(theme: AppTheme.light(), home: const MerchantCustomersScreen())));
+      await tester.pumpAndSettle();
+      expect(find.text('Name, mobile or vehicle number'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).first, 'kl07');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(repo.searches, ['kl07']);
+      expect(find.text('Pranav'), findsOneWidget);
+      expect(find.text('KL 07 AB 1234 · Swift  +1'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).first, 'mh99');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(find.text('No customer with that name, number or vehicle.'), findsOneWidget);
+      await _close(tester);
+    });
+
+    testWidgets('Find customer: the cashier can pick the customer by their vehicle', (tester) async {
+      _phone(tester, size: const Size(400, 900));
+      final repo = _Repo();
+      final container = ProviderContainer(overrides: [merchantRepositoryProvider.overrideWithValue(repo), sessionProvider.overrideWith(_FixedSession.new)]);
+      addTearDown(container.dispose);
+      await container.read(sessionProvider.future);
+      await container.read(merchantCatalogProvider.future);
+      PosCustomer? picked;
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Builder(builder: (context) => Scaffold(body: Center(child: TextButton(onPressed: () async => picked = await showModalBottomSheet<PosCustomer>(context: context, isScrollControlled: true, builder: (_) => const Padding(padding: EdgeInsets.all(16), child: CustomerLookupSheet())), child: const Text('open'))))),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const ValueKey('lookup-vehicle')), 'SWIFT');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('KL 07 AB 1234 · Swift'), findsOneWidget);
+      await tester.tap(find.text('Pranav'));
+      await tester.pumpAndSettle();
+      expect(picked?.id, 9);
       await _close(tester);
     });
   });

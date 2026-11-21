@@ -39,6 +39,30 @@ class _CustomerLookupSheetState extends ConsumerState<CustomerLookupSheet> {
   final _debounce = Debouncer(delay: const Duration(milliseconds: 400));
   Country _country = Country.fallback.first;
   PosCustomer? _found;
+
+  // Find by vehicle (car wash / automotive): the cashier sees the car before the phone.
+  final _vehicle = TextEditingController();
+  final _vehicleDebounce = Debouncer(delay: const Duration(milliseconds: 350));
+  List<CustomerMatch>? _vehicleHits;
+  bool _vehicleSearching = false;
+
+  Future<void> _searchVehicle() async {
+    final q = _vehicle.text.trim();
+    if (q.length < 3) {
+      setState(() => _vehicleHits = null);
+      return;
+    }
+    setState(() => _vehicleSearching = true);
+    try {
+      final hits = await ref.read(merchantRepositoryProvider)!.searchCustomers(q);
+      if (mounted && q == _vehicle.text.trim()) setState(() => _vehicleHits = hits);
+    } on ApiException {
+      if (mounted) setState(() => _vehicleHits = const []);
+    } finally {
+      if (mounted) setState(() => _vehicleSearching = false);
+    }
+  }
+
   bool _searching = false;
   bool _searched = false;
   bool _registering = false;
@@ -49,6 +73,8 @@ class _CustomerLookupSheetState extends ConsumerState<CustomerLookupSheet> {
     _phone.dispose();
     _name.dispose();
     _debounce.dispose();
+    _vehicle.dispose();
+    _vehicleDebounce.dispose();
     super.dispose();
   }
 
@@ -143,6 +169,44 @@ class _CustomerLookupSheetState extends ConsumerState<CustomerLookupSheet> {
           TextField(controller: _name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(hintText: 'Customer name', prefixIcon: Icon(LucideIcons.user, size: 20)), onChanged: (_) => setState(() {})),
           const SizedBox(height: Space.md),
           GradientButton(label: 'Register & continue', icon: LucideIcons.userPlus, loading: _registering, onPressed: _name.text.trim().length >= 2 ? _register : null, height: 50),
+        ] else if (_digits.isEmpty && (ref.watch(merchantCatalogProvider).value?.saleFields ?? const <SaleField>[]).any((f) => f.key == 'vehicle_number')) ...[
+          TextField(
+            key: const ValueKey('lookup-vehicle'),
+            controller: _vehicle,
+            textCapitalization: TextCapitalization.characters,
+            decoration: InputDecoration(
+              hintText: 'Or vehicle number / name',
+              prefixIcon: const Icon(LucideIcons.carFront, size: 20),
+              suffixIcon: _vehicleSearching ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))) : null,
+            ),
+            onChanged: (_) {
+              setState(() {});
+              _vehicleDebounce(_searchVehicle);
+            },
+          ),
+          const SizedBox(height: Space.sm),
+          if (_vehicleHits != null && _vehicleHits!.isEmpty)
+            Padding(padding: const EdgeInsets.symmetric(vertical: Space.sm), child: Text('No customer with that vehicle yet. Enter their mobile number above.', style: t.bodySmall?.copyWith(color: AppColors.slate500))),
+          for (final m in (_vehicleHits ?? const <CustomerMatch>[]).take(6))
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Avatar(name: m.customer.name, size: 36, radius: 10),
+              title: Text(m.customer.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text([if (m.sets.isNotEmpty) saleFieldSetLabel(m.sets.first), Fmt.maskPhone(m.customer.phone)].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: () => Navigator.pop(context, m.customer),
+            ),
+          if (_vehicleHits == null && recent.isNotEmpty) ...[
+            Text('Recent', style: t.labelLarge?.copyWith(color: AppColors.slate500)),
+            const SizedBox(height: Space.sm),
+            for (final c in recent.take(5))
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Avatar(name: c.name, size: 36, radius: 10),
+                title: Text(c.name),
+                subtitle: Text('${Fmt.maskPhone(c.phone)} · ${Fmt.points(c.points)} pts'),
+                onTap: () => Navigator.pop(context, c),
+              ),
+          ],
         ] else if (recent.isNotEmpty && _digits.isEmpty) ...[
           Text('Recent', style: t.labelLarge?.copyWith(color: AppColors.slate500)),
           const SizedBox(height: Space.sm),
@@ -174,6 +238,9 @@ class _MerchantCustomersScreenState extends ConsumerState<MerchantCustomersScree
   final _scroll = ScrollController();
   final List<PosCustomer> _items = [];
   PosCustomer? _phoneHit;
+
+  /// Server search results (name, mobile or vehicle); null while browsing the list or on an older server.
+  List<CustomerMatch>? _matches;
   int _page = 1;
   int _lastPage = 1;
   bool _loading = true;
@@ -200,8 +267,20 @@ class _MerchantCustomersScreenState extends ConsumerState<MerchantCustomersScree
   Future<void> _load() async {
     final repo = ref.read(merchantRepositoryProvider);
     if (repo == null) return; // signed out meanwhile
-    setState(() { _loading = true; _error = null; _phoneHit = null; });
+    setState(() { _loading = true; _error = null; _phoneHit = null; _matches = null; });
     try {
+      final typed = _search.text.trim();
+      if (typed.length >= 2) {
+        try {
+          final found = await repo.searchCustomers(typed);
+          if (!mounted || typed != _search.text.trim()) return;
+          setState(() { _matches = found; _loading = false; });
+          return;
+        } on ApiException catch (e) {
+          // A server without the search: fall back to the full-number lookup and the loaded list.
+          if (e.isNetwork) rethrow;
+        }
+      }
       final digits = _search.text.replaceAll(RegExp(r'\D'), '');
       if (digits.length >= 7) {
         final hit = await repo.findByPhone(digits);
@@ -232,7 +311,12 @@ class _MerchantCustomersScreenState extends ConsumerState<MerchantCustomersScree
   @override
   Widget build(BuildContext context) {
     final q = _search.text.trim().toLowerCase();
-    final visible = q.isEmpty || _phoneHit != null ? _items : _items.where((c) => c.name.toLowerCase().contains(q) || (c.phone ?? '').contains(q)).toList();
+    final matches = _matches;
+    final visible = matches != null
+        ? matches.map((m) => m.customer).toList()
+        : (q.isEmpty || _phoneHit != null ? _items : _items.where((c) => c.name.toLowerCase().contains(q) || (c.phone ?? '').contains(q)).toList());
+    final saleFields = ref.watch(merchantCatalogProvider).value?.saleFields ?? const <SaleField>[];
+    final byVehicle = saleFields.any((f) => f.key == 'vehicle_number');
     return Scaffold(
       appBar: AppBar(
         title: const Text('Customers'),
@@ -254,7 +338,7 @@ class _MerchantCustomersScreenState extends ConsumerState<MerchantCustomersScree
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.md),
-          child: SearchField(controller: _search, hint: 'Name or mobile number', onChanged: (_) { setState(() {}); _debounce(_load); }, onClear: () { _search.clear(); _load(); }),
+          child: SearchField(controller: _search, hint: byVehicle ? 'Name, mobile or vehicle number' : 'Name or mobile number', onChanged: (_) { setState(() {}); _debounce(_load); }, onClear: () { _search.clear(); _load(); }),
         ),
         Expanded(
           child: RefreshIndicator(
@@ -265,7 +349,7 @@ class _MerchantCustomersScreenState extends ConsumerState<MerchantCustomersScree
                 : _error != null
                     ? ListView(children: [ErrorState(error: _error!, onRetry: _load)])
                     : (_phoneHit == null && visible.isEmpty)
-                        ? ListView(children: [EmptyState(icon: LucideIcons.users, title: q.isEmpty ? 'No customers yet' : 'No match', message: q.isEmpty ? 'Customers appear here after their first sale or scan.' : 'Enter the full mobile number to search all customers.')])
+                        ? ListView(children: [EmptyState(icon: LucideIcons.users, title: q.isEmpty ? 'No customers yet' : 'No match', message: q.isEmpty ? 'Customers appear here after their first sale or scan.' : (matches != null ? (byVehicle ? 'No customer with that name, number or vehicle.' : 'No customer with that name or number.') : 'Enter the full mobile number to search all customers.'))])
                         : ListView.separated(
                             controller: _scroll,
                             physics: const AlwaysScrollableScrollPhysics(),
@@ -275,7 +359,7 @@ class _MerchantCustomersScreenState extends ConsumerState<MerchantCustomersScree
                             itemBuilder: (_, i) {
                               if (_phoneHit != null) return _CustomerRow(c: _phoneHit!);
                               if (i >= visible.length) return const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2)));
-                              return _CustomerRow(c: visible[i]);
+                              return _CustomerRow(c: visible[i], sets: matches == null ? const [] : matches[i].sets);
                             },
                           ),
           ),
@@ -286,8 +370,11 @@ class _MerchantCustomersScreenState extends ConsumerState<MerchantCustomersScree
 }
 
 class _CustomerRow extends ConsumerWidget {
-  const _CustomerRow({required this.c});
+  const _CustomerRow({required this.c, this.sets = const []});
   final PosCustomer c;
+
+  /// The customer's vehicles when the row came from a search (the matching one first).
+  final List<SaleFieldSet> sets;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Theme.of(context).textTheme;
@@ -303,6 +390,15 @@ class _CustomerRow extends ConsumerWidget {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(c.name, style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
           Text(Fmt.maskPhone(c.phone), style: t.bodySmall?.copyWith(color: AppColors.slate500)),
+          if (sets.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Row(children: [
+                const Icon(LucideIcons.carFront, size: 13, color: AppColors.slate600),
+                const SizedBox(width: 5),
+                Flexible(child: Text('${saleFieldSetLabel(sets.first)}${sets.length > 1 ? '  +${sets.length - 1}' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall?.copyWith(color: AppColors.slate700, fontWeight: FontWeight.w700, fontSize: 11.5))),
+              ]),
+            ),
         ])),
         ContactActions(phone: c.phone, countryCode: c.countryCode, size: 34),
         const SizedBox(width: Space.md),

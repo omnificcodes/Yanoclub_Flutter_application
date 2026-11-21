@@ -12,7 +12,11 @@ import 'plate_scanner.dart';
 /// Renders nothing when the shop's industry has none. Values are reported up
 /// through [onChanged] on every keystroke, keyed by [SaleField.key].
 class SaleFieldsForm extends StatefulWidget {
-  const SaleFieldsForm({super.key, required this.fields, required this.values, required this.onChanged, this.showErrors = false, this.suggestions = const {}});
+  const SaleFieldsForm({super.key, required this.fields, required this.values, required this.onChanged, this.showErrors = false, this.suggestions = const {}, this.sets = const []});
+
+  /// What this customer brought before as whole things (a vehicle: number and name). One tap
+  /// fills every field of the set. Fields covered by a set get no chips of their own.
+  final List<SaleFieldSet> sets;
 
   /// Values this customer gave before, keyed by [SaleField.key]: shown as chips under the
   /// field, one tap fills it (a customer with several vehicles).
@@ -54,6 +58,26 @@ class _SaleFieldsFormState extends State<SaleFieldsForm> {
 
   static String _norm(String v) => v.replaceAll(RegExp(r'[\s\-]+'), '').toUpperCase();
 
+  /// Keys that are offered through [SaleFieldsForm.sets], and the field the choices sit under.
+  Set<String> get _setKeys => {for (final s in widget.sets) ...s.keys};
+  String? get _setAnchor => widget.fields.where((f) => f.type != 'select' && _setKeys.contains(f.key)).firstOrNull?.key;
+
+  /// The fields of the set are filled together; one the chosen set does not have is emptied,
+  /// so the name of another vehicle never stays behind.
+  void _pickSet(SaleFieldSet set) {
+    Haptics.select();
+    for (final f in widget.fields.where((f) => _setKeys.contains(f.key))) {
+      final v = set[f.key] ?? '';
+      if (f.type != 'select') _ctrl(f).value = TextEditingValue(text: v, selection: TextSelection.collapsed(offset: v.length));
+      widget.onChanged(f.key, v);
+    }
+  }
+
+  bool _setChosen(SaleFieldSet set) {
+    final id = set.keys.first;
+    return _norm(widget.values[id] ?? '') == _norm(set[id] ?? '') && (set[id] ?? '').isNotEmpty;
+  }
+
   /// Fields the camera can fill (a number plate, for car wash and automotive shops).
   bool _scannable(SaleField f) => f.scan == 'plate' && plateScannerSupported;
 
@@ -74,6 +98,7 @@ class _SaleFieldsFormState extends State<SaleFieldsForm> {
 
   IconData _icon(SaleField f) => switch (f.key) {
     'vehicle_number' => LucideIcons.carFront,
+    'vehicle_name' => LucideIcons.car,
     _ => f.type == 'number' ? LucideIcons.hash : LucideIcons.clipboardList,
   };
 
@@ -108,6 +133,8 @@ class _SaleFieldsFormState extends State<SaleFieldsForm> {
                       decoration: InputDecoration(
                         labelText: f.required ? f.label : '${f.label} (optional)',
                         hintText: f.placeholder,
+                        // The label stays on the border, so it never sits on top of the example text.
+                        floatingLabelBehavior: FloatingLabelBehavior.always,
                         prefixIcon: Icon(_icon(f), size: 20),
                         suffixIcon: _scannable(f)
                             ? Padding(
@@ -127,7 +154,58 @@ class _SaleFieldsFormState extends State<SaleFieldsForm> {
                       onChanged: (v) => widget.onChanged(f.key, v),
                     ),
             ),
-            if (f.type != 'select' && (widget.suggestions[f.key] ?? const []).isNotEmpty)
+            if (f.key == _setAnchor)
+              Padding(
+                padding: const EdgeInsets.only(bottom: Space.md),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('Used before', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.slate500, fontWeight: FontWeight.w600)),
+                    for (final s in widget.sets)
+                      Builder(builder: (_) {
+                        final on = _setChosen(s);
+                        final id = s[s.keys.first] ?? '';
+                        final rest = s.entries.skip(1).map((e) => e.value).join(' · ');
+                        return Semantics(
+                          button: true,
+                          selected: on,
+                          label: saleFieldSetLabel(s),
+                          excludeSemantics: true,
+                          child: Material(
+                            color: on ? AppColors.infoSoft : Colors.white,
+                            shape: StadiumBorder(side: BorderSide(color: on ? AppColors.blueDeep : AppColors.hairline, width: on ? 1.4 : 1)),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              key: ValueKey('sale-field-set-$id'),
+                              onTap: () => _pickSet(s),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  Icon(on ? LucideIcons.check : _icon(f), size: 14, color: on ? AppColors.blueDeep : AppColors.slate500),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text.rich(
+                                      TextSpan(children: [
+                                        TextSpan(text: id, style: TextStyle(fontWeight: FontWeight.w700, color: on ? AppColors.blueDeep : AppColors.slate700, letterSpacing: 0.3)),
+                                        if (rest.isNotEmpty) TextSpan(text: '  $rest', style: TextStyle(fontWeight: FontWeight.w500, color: on ? AppColors.blueDeep : AppColors.slate500)),
+                                      ]),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
+                                  ),
+                                ]),
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+              ),
+            if (f.type != 'select' && !_setKeys.contains(f.key) && (widget.suggestions[f.key] ?? const []).isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: Space.sm),
                 child: Wrap(
