@@ -109,8 +109,8 @@ class _DeskItemsState extends State<_DeskItems> {
                     onCustomLine: widget.onCustomLine,
                     showBill: false,
                     searchFocus: widget.searchFocus,
-                    tileWidth: 210,
-                    tileHeight: 136,
+                    tileWidth: 184,
+                    tileHeight: 120,
                     sidePadding: 0,
                     sections: true,
                   ),
@@ -316,16 +316,20 @@ class _AddCustomerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    // The whole card is the button (the bottom "Add the customer" opens the same search), so there
+    // is one way in, plus the QR scan for a customer who has the app open.
     return SurfaceCard(
+      key: const ValueKey('desk-add-customer'),
+      onTap: onFind,
       padding: const EdgeInsets.all(Space.md),
       child: Row(children: [
-        const IconBox(LucideIcons.userRound, size: 44, radius: 14, color: AppColors.blueDeep),
+        const IconBox(LucideIcons.userRoundSearch, size: 44, radius: 14, color: AppColors.blueDeep),
         const SizedBox(width: Space.md),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Who is paying?', style: t.titleSmall?.copyWith(fontSize: 15)),
             const SizedBox(height: 2),
-            Text('Mobile number, vehicle or QR', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
+            Text('Mobile number, vehicle or name', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
           ]),
         ),
         if (onScan != null)
@@ -337,13 +341,13 @@ class _AddCustomerCard extends StatelessWidget {
             style: IconButton.styleFrom(backgroundColor: AppColors.slate100, shape: const CircleBorder()),
           ),
         const SizedBox(width: 6),
-        FilledButton.icon(
-          key: const ValueKey('desk-add-customer'),
-          onPressed: onFind,
-          style: FilledButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 14), shape: const StadiumBorder(), backgroundColor: AppColors.slate900),
-          icon: const Icon(LucideIcons.search, size: 16),
-          label: const Text('Find'),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(6), border: Border.all(color: AppColors.hairline)),
+          child: const Text('F2', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.slate600)),
         ),
+        const SizedBox(width: 4),
+        const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
       ]),
     );
   }

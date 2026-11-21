@@ -417,7 +417,7 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byKey(const ValueKey('lookup-vehicle')), 'SWIFT');
+      await tester.enterText(find.byKey(const ValueKey('lookup-query')), 'SWIFT');
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
       expect(find.textContaining('KL 07 AB 1234 · Swift'), findsOneWidget);

@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import 'desktop.dart';
 import '../utils/format.dart';
 import 'motion.dart';
 
@@ -321,7 +322,29 @@ class StatTile extends StatelessWidget {
 }
 
 /// Modal bottom sheet with the app's shape, padding and keyboard safety.
+///
+/// On a desktop-sized window the same content opens as a centred dialog instead:
+/// a sheet sliding up from the bottom of a 1400px window, drag handle and all, is a
+/// phone gesture that means nothing with a mouse.
 Future<T?> showAppSheet<T>(BuildContext context, {required Widget child, bool scrollable = true}) {
+  if (MediaQuery.sizeOf(context).width >= kDesktopBreakpoint) {
+    return showDialog<T>(
+      context: context,
+      useRootNavigator: true,
+      barrierColor: const Color(0xFF0F172A).withValues(alpha: 0.45),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.xl)),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 520, maxHeight: (MediaQuery.sizeOf(ctx).height - 80).clamp(360.0, 820.0)),
+          child: scrollable ? SingleChildScrollView(padding: const EdgeInsets.fromLTRB(28, 16, 28, 28), child: child) : child,
+        ),
+      ),
+    );
+  }
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,

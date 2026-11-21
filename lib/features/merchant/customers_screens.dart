@@ -34,35 +34,14 @@ class CustomerLookupSheet extends ConsumerStatefulWidget {
 }
 
 class _CustomerLookupSheetState extends ConsumerState<CustomerLookupSheet> {
-  final _phone = TextEditingController();
+  // One box: a mobile number, a vehicle number or a name. The server search covers all three;
+  // a full mobile number is also looked up directly so a new customer can be registered on the spot.
+  final _query = TextEditingController();
   final _name = TextEditingController();
-  final _debounce = Debouncer(delay: const Duration(milliseconds: 400));
+  final _debounce = Debouncer(delay: const Duration(milliseconds: 350));
   Country _country = Country.fallback.first;
-  PosCustomer? _found;
-
-  // Find by vehicle (car wash / automotive): the cashier sees the car before the phone.
-  final _vehicle = TextEditingController();
-  final _vehicleDebounce = Debouncer(delay: const Duration(milliseconds: 350));
-  List<CustomerMatch>? _vehicleHits;
-  bool _vehicleSearching = false;
-
-  Future<void> _searchVehicle() async {
-    final q = _vehicle.text.trim();
-    if (q.length < 3) {
-      setState(() => _vehicleHits = null);
-      return;
-    }
-    setState(() => _vehicleSearching = true);
-    try {
-      final hits = await ref.read(merchantRepositoryProvider)!.searchCustomers(q);
-      if (mounted && q == _vehicle.text.trim()) setState(() => _vehicleHits = hits);
-    } on ApiException {
-      if (mounted) setState(() => _vehicleHits = const []);
-    } finally {
-      if (mounted) setState(() => _vehicleSearching = false);
-    }
-  }
-
+  List<CustomerMatch>? _matches;
+  PosCustomer? _phoneHit;
   bool _searching = false;
   bool _searched = false;
   bool _registering = false;
@@ -70,31 +49,60 @@ class _CustomerLookupSheetState extends ConsumerState<CustomerLookupSheet> {
 
   @override
   void dispose() {
-    _phone.dispose();
+    _query.dispose();
     _name.dispose();
     _debounce.dispose();
-    _vehicle.dispose();
-    _vehicleDebounce.dispose();
     super.dispose();
   }
 
-  String get _digits => _phone.text.replaceAll(RegExp(r'\D'), '');
+  String get _text => _query.text.trim();
+  String get _digits => _query.text.replaceAll(RegExp(r'\D'), '');
+
+  /// A full mobile number was typed (so "not found" can offer to register them).
+  bool get _isPhone => _digits.length >= 7 && _digits.length >= _text.replaceAll(RegExp(r'[\s\-+()]'), '').length;
 
   Future<void> _search() async {
-    if (_digits.length < 7) {
-      setState(() { _found = null; _searched = false; });
+    final q = _text;
+    if (q.length < 2) {
+      setState(() { _matches = null; _phoneHit = null; _searched = false; _error = null; });
       return;
     }
     setState(() { _searching = true; _error = null; });
+    final repo = ref.read(merchantRepositoryProvider)!;
+    List<CustomerMatch>? matches;
+    PosCustomer? hit;
     try {
-      final c = await ref.read(merchantRepositoryProvider)!.findByPhone(_digits);
-      if (!mounted) return;
-      setState(() { _found = c; _searched = true; });
+      try {
+        matches = await repo.searchCustomers(q);
+      } on ApiException catch (e) {
+        if (e.isNetwork) rethrow;
+        matches = null; // an older server without the search: the number lookup below still works
+      }
+      if (_isPhone && (matches == null || matches.isEmpty)) hit = await repo.findByPhone(_digits);
+      if (!mounted || q != _text) return;
+      setState(() { _matches = matches; _phoneHit = hit; _searched = true; });
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted && q == _text) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _searching = false);
     }
+  }
+
+  /// Everyone the typed text points at, best first, without repeats.
+  List<PosCustomer> get _results {
+    final out = <PosCustomer>[];
+    final seen = <int>{};
+    for (final m in _matches ?? const <CustomerMatch>[]) {
+      if (seen.add(m.customer.id)) out.add(m.customer);
+    }
+    final hit = _phoneHit;
+    if (hit != null && seen.add(hit.id)) out.add(hit);
+    return out;
+  }
+
+  String? _vehicleOf(PosCustomer c) {
+    final m = (_matches ?? const <CustomerMatch>[]).where((m) => m.customer.id == c.id && m.sets.isNotEmpty).firstOrNull;
+    return m == null ? null : saleFieldSetLabel(m.sets.first);
   }
 
   Future<void> _register() async {
@@ -110,120 +118,100 @@ class _CustomerLookupSheetState extends ConsumerState<CustomerLookupSheet> {
     }
   }
 
+  Widget _row(PosCustomer c, {String? detail, Key? key}) {
+    final t = Theme.of(context).textTheme;
+    return ListTile(
+      key: key,
+      contentPadding: EdgeInsets.zero,
+      leading: Avatar(name: c.name, size: 40, radius: 12),
+      title: Text(c.name, style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        [if (detail != null) detail, Fmt.maskPhone(c.phone), '${Fmt.points(c.points)} pts', if (c.visits != null) c.visitsText].join(' · '),
+        style: t.bodySmall?.copyWith(color: AppColors.slate500),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
+      onTap: () => Navigator.pop(context, c),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final recent = ref.watch(recentCustomersProvider);
+    final results = _results;
+    final showNew = _searched && _isPhone && results.isEmpty && !_searching;
+    final nothing = _searched && !_isPhone && results.isEmpty && !_searching && _text.length >= 2;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(padding: const EdgeInsets.only(top: Space.sm, bottom: Space.md), child: Text('Find customer', style: t.headlineSmall)),
-        Row(children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(Radii.md),
-            onTap: () async {
-              final c = await showAppSheet<Country>(context, child: Column(children: [for (final c in Country.fallback) ListTile(leading: Text(c.flag, style: const TextStyle(fontSize: 22)), title: Text(c.name), trailing: Text('+${c.dialCode}'), onTap: () => Navigator.pop(context, c))]));
-              if (c != null) setState(() => _country = c);
-            },
-            child: Container(height: 56, padding: const EdgeInsets.symmetric(horizontal: 12), decoration: BoxDecoration(border: Border.all(color: AppColors.slate200), borderRadius: BorderRadius.circular(Radii.md)), child: Row(children: [Text(_country.flag, style: const TextStyle(fontSize: 20)), const SizedBox(width: 4), Text('+${_country.dialCode}', style: const TextStyle(fontWeight: FontWeight.w700))])),
-          ),
-          const SizedBox(width: Space.sm),
-          Expanded(
-            child: TextField(
-              controller: _phone,
-              autofocus: true,
-              keyboardType: TextInputType.phone,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(12)],
-              decoration: InputDecoration(hintText: 'Mobile number', prefixIcon: const Icon(LucideIcons.smartphone, size: 20), suffixIcon: _searching ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))) : null),
-              onChanged: (_) {
-                setState(() {});
-                _debounce(_search);
-              },
-            ),
-          ),
-        ]),
-        if (_error != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: InlineError(error: ApiException(_error!))),
+        Padding(padding: const EdgeInsets.only(top: Space.sm, bottom: 2), child: Text('Find customer', style: t.headlineSmall)),
+        Text('Type a mobile number, a vehicle number or a name.', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
         const SizedBox(height: Space.md),
-        if (_found != null)
-          SurfaceCard(
-            border: true, shadow: false,
-            padding: const EdgeInsets.all(Space.md),
-            onTap: () => Navigator.pop(context, _found),
-            child: Row(children: [
-              Avatar(name: _found!.name, size: 44, radius: 12),
-              const SizedBox(width: Space.md),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_found!.name, style: t.titleSmall),
-                Text('${Fmt.points(_found!.points)} pts · ${_found!.visitsText} · ${Fmt.money(_found!.totalSpent)} spent', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
-              ])),
-              const Icon(LucideIcons.chevronRight, color: AppColors.slate400),
-            ]),
-          )
-        else if (_searched && _digits.length >= 7) ...[
+        TextField(
+          key: const ValueKey('lookup-query'),
+          controller: _query,
+          autofocus: true,
+          textInputAction: TextInputAction.search,
+          textCapitalization: TextCapitalization.characters,
+          decoration: InputDecoration(
+            hintText: 'Mobile, vehicle number or name',
+            prefixIcon: const Icon(LucideIcons.search, size: 20),
+            suffixIcon: _searching
+                ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
+                : (_text.isEmpty ? null : IconButton(icon: const Icon(LucideIcons.x, size: 16), onPressed: () { _query.clear(); _search(); })),
+          ),
+          onChanged: (_) {
+            setState(() {});
+            _debounce(_search);
+          },
+          // Enter picks the only match straight away (a scanner or a keyboard-driven desk).
+          onSubmitted: (_) {
+            if (results.length == 1) Navigator.pop(context, results.first);
+          },
+        ),
+        if (_error != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: InlineError(error: ApiException(_error!))),
+        const SizedBox(height: Space.sm),
+        if (results.isNotEmpty) ...[
+          for (final c in results.take(8)) _row(c, detail: _vehicleOf(c), key: ValueKey('lookup-hit-${c.id}')),
+        ] else if (showNew) ...[
           Container(
             padding: const EdgeInsets.all(Space.md),
             decoration: BoxDecoration(color: AppColors.infoSoft, borderRadius: BorderRadius.circular(Radii.md)),
-            child: Row(children: [const Icon(LucideIcons.userPlus, color: AppColors.blueDeep, size: 20), const SizedBox(width: Space.sm), Expanded(child: Text('New customer. Add a name to register them and link to your shop.', style: t.bodySmall?.copyWith(color: AppColors.slate700)))]),
+            child: Row(children: [
+              const Icon(LucideIcons.userPlus, color: AppColors.blueDeep, size: 20),
+              const SizedBox(width: Space.sm),
+              Expanded(child: Text('No customer with ${_country.flag} +${_country.dialCode} $_digits yet. Add a name to register them and link them to your shop.', style: t.bodySmall?.copyWith(color: AppColors.slate700))),
+            ]),
           ),
           const SizedBox(height: Space.md),
-          TextField(controller: _name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(hintText: 'Customer name', prefixIcon: Icon(LucideIcons.user, size: 20)), onChanged: (_) => setState(() {})),
+          Row(children: [
+            InkWell(
+              borderRadius: BorderRadius.circular(Radii.md),
+              onTap: () async {
+                final c = await showAppSheet<Country>(context, child: Column(children: [for (final c in Country.fallback) ListTile(leading: Text(c.flag, style: const TextStyle(fontSize: 22)), title: Text(c.name), trailing: Text('+${c.dialCode}'), onTap: () => Navigator.pop(context, c))]));
+                if (c != null) setState(() => _country = c);
+              },
+              child: Container(height: 56, padding: const EdgeInsets.symmetric(horizontal: 12), decoration: BoxDecoration(border: Border.all(color: AppColors.slate200), borderRadius: BorderRadius.circular(Radii.md)), child: Row(children: [Text(_country.flag, style: const TextStyle(fontSize: 20)), const SizedBox(width: 4), Text('+${_country.dialCode}', style: const TextStyle(fontWeight: FontWeight.w700))])),
+            ),
+            const SizedBox(width: Space.sm),
+            Expanded(child: TextField(key: const ValueKey('lookup-name'), controller: _name, autofocus: true, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(hintText: 'Customer name', prefixIcon: Icon(LucideIcons.user, size: 20)), onChanged: (_) => setState(() {}), onSubmitted: (_) { if (_name.text.trim().length >= 2 && !_registering) _register(); })),
+          ]),
           const SizedBox(height: Space.md),
           GradientButton(label: 'Register & continue', icon: LucideIcons.userPlus, loading: _registering, onPressed: _name.text.trim().length >= 2 ? _register : null, height: 50),
-        ] else if (_digits.isEmpty && (ref.watch(merchantCatalogProvider).value?.saleFields ?? const <SaleField>[]).any((f) => f.key == 'vehicle_number')) ...[
-          TextField(
-            key: const ValueKey('lookup-vehicle'),
-            controller: _vehicle,
-            textCapitalization: TextCapitalization.characters,
-            decoration: InputDecoration(
-              hintText: 'Or vehicle number / name',
-              prefixIcon: const Icon(LucideIcons.carFront, size: 20),
-              suffixIcon: _vehicleSearching ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))) : null,
-            ),
-            onChanged: (_) {
-              setState(() {});
-              _vehicleDebounce(_searchVehicle);
-            },
-          ),
-          const SizedBox(height: Space.sm),
-          if (_vehicleHits != null && _vehicleHits!.isEmpty)
-            Padding(padding: const EdgeInsets.symmetric(vertical: Space.sm), child: Text('No customer with that vehicle yet. Enter their mobile number above.', style: t.bodySmall?.copyWith(color: AppColors.slate500))),
-          for (final m in (_vehicleHits ?? const <CustomerMatch>[]).take(6))
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Avatar(name: m.customer.name, size: 36, radius: 10),
-              title: Text(m.customer.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text([if (m.sets.isNotEmpty) saleFieldSetLabel(m.sets.first), Fmt.maskPhone(m.customer.phone)].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
-              onTap: () => Navigator.pop(context, m.customer),
-            ),
-          if (_vehicleHits == null && recent.isNotEmpty) ...[
-            Text('Recent', style: t.labelLarge?.copyWith(color: AppColors.slate500)),
-            const SizedBox(height: Space.sm),
-            for (final c in recent.take(5))
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Avatar(name: c.name, size: 36, radius: 10),
-                title: Text(c.name),
-                subtitle: Text('${Fmt.maskPhone(c.phone)} · ${Fmt.points(c.points)} pts'),
-                onTap: () => Navigator.pop(context, c),
-              ),
-          ],
-        ] else if (recent.isNotEmpty && _digits.isEmpty) ...[
+        ] else if (nothing) ...[
+          Padding(padding: const EdgeInsets.symmetric(vertical: Space.sm), child: Text('No customer matches "$_text". Type their mobile number to find or register them.', style: t.bodySmall?.copyWith(color: AppColors.slate500))),
+        ] else if (_text.isEmpty && recent.isNotEmpty) ...[
           Text('Recent', style: t.labelLarge?.copyWith(color: AppColors.slate500)),
-          const SizedBox(height: Space.sm),
-          for (final c in recent.take(5))
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Avatar(name: c.name, size: 36, radius: 10),
-              title: Text(c.name),
-              subtitle: Text('${Fmt.maskPhone(c.phone)} · ${Fmt.points(c.points)} pts'),
-              onTap: () => Navigator.pop(context, c),
-            ),
+          const SizedBox(height: Space.xs),
+          for (final c in recent.take(6)) _row(c),
         ],
+        const SizedBox(height: Space.sm),
       ],
     );
   }
 }
-
 // ── Customers tab ───────────────────────────────────────────────────────────
 
 class MerchantCustomersScreen extends ConsumerStatefulWidget {

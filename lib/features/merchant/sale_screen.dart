@@ -1567,7 +1567,10 @@ class _BigChoice extends StatelessWidget {
 
 /// Itemised receipt block shared by confirm and result.
 class _ReceiptCard extends StatelessWidget {
-  const _ReceiptCard({required this.summary, required this.currency, this.onDiscount, this.onExtra, this.onQty, this.emptyHint});
+  const _ReceiptCard({required this.summary, required this.currency, this.onDiscount, this.onExtra, this.onQty, this.emptyHint, this.showTotal = true});
+
+  /// Off on the desktop desk, whose panel pins the total under the bill; the card then stops at the lines, tax and discount.
+  final bool showTotal;
 
   /// Desktop desk: the bill is built right here, so each item line gets its quantity stepper.
   final void Function(int index, int qty)? onQty;
@@ -1659,7 +1662,7 @@ class _ReceiptCard extends StatelessWidget {
           ]),
           const SizedBox(height: 6),
         ],
-        Row(children: [Text(s.hasDiscount ? 'To pay' : 'Total', style: t.titleMedium), const Spacer(), Text(Fmt.money(s.total, currency: currency), style: t.titleLarge)]),
+        if (showTotal) Row(children: [Text(s.hasDiscount ? 'To pay' : 'Total', style: t.titleMedium), const Spacer(), Text(Fmt.money(s.total, currency: currency), style: t.titleLarge)]),
         if (onExtra != null) ...[
           const Divider(height: 20, color: AppColors.hairline),
           InkWell(
@@ -2098,7 +2101,7 @@ class _ConfirmStage extends ConsumerWidget {
             customer != null ? _CustomerStrip(customer: customer, onChange: onChangeCustomer) : _AddCustomerCard(onFind: onChangeCustomer, onScan: onScanCustomer),
             if (desk) ...[
               const SizedBox(height: Space.md),
-              _ReceiptCard(summary: summary, currency: currency, onDiscount: onDiscount, onExtra: onExtra, onQty: onQty, emptyHint: 'Pick items on the left. The bill builds up here.'),
+              _ReceiptCard(summary: summary, currency: currency, onDiscount: onDiscount, onExtra: onExtra, onQty: onQty, emptyHint: 'Pick items on the left. The bill builds up here.', showTotal: false),
             ],
             if (saleFields.isNotEmpty) ...[
               const SizedBox(height: Space.md),
