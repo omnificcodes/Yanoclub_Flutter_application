@@ -94,7 +94,14 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
 
   // ── Bill maths ───────────────────────────────────────────────────────────
   Catalog? get _catalog => ref.read(merchantCatalogProvider).value;
-  double get _subtotal => _mode == _BillMode.items ? _lines.fold(0.0, (s, l) => s + l.total) : (double.tryParse(_amountText) ?? 0);
+  /// The items picked, or the amount typed, before any extra charge.
+  double get _baseSubtotal => _mode == _BillMode.items ? _lines.fold(0.0, (s, l) => s + l.total) : (double.tryParse(_amountText) ?? 0);
+
+  // Extra charges added on the confirm step: a title and an amount each ("Engine wash 150").
+  // They are lines of the bill like any other: taxed with it, stored with it, and they earn points.
+  final List<BillLine> _extras = [];
+  double get _extrasTotal => _extras.fold(0.0, (s, l) => s + l.total);
+  double get _subtotal => double.parse((_baseSubtotal + _extrasTotal).toStringAsFixed(2));
   List<TaxLine> get _taxLines => _mode == _BillMode.items ? (_catalog?.effectiveTaxLines ?? const []) : const [];
   List<(TaxLine, double)> get _taxBreakdown => [for (final l in _taxLines) (l, double.parse((_subtotal * l.percent / 100).toStringAsFixed(2)))];
   double get _taxAmount => double.parse(_taxBreakdown.fold(0.0, (s, e) => s + e.$2).toStringAsFixed(2));
@@ -109,10 +116,34 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
   /// What the customer pays: the amount recorded for the sale, and what earns points.
   double get _total => double.parse((_gross - _discount).toStringAsFixed(2));
   bool get _billOk => _total >= 1;
-  bool get _billStarted => _mode == _BillMode.items ? _lines.isNotEmpty : _subtotal > 0;
-  List<BillLine> get _itemsForSubmit => _mode == _BillMode.items ? List.unmodifiable(_lines) : const [];
+  bool get _billStarted => _mode == _BillMode.items ? _lines.isNotEmpty : _baseSubtotal > 0;
 
-  _BillSummary get _summary => _BillSummary(subtotal: _subtotal, taxBreakdown: _taxBreakdown, taxAmount: _taxAmount, total: _total, lines: _itemsForSubmit, discount: _discount);
+  /// The bill's own lines. A typed amount has none, until an extra is added: then the amount
+  /// becomes a line too, so the bill still adds up when it is read later.
+  List<BillLine> get _baseLines => _mode == _BillMode.items
+      ? List.unmodifiable(_lines)
+      : (_extras.isEmpty || _baseSubtotal <= 0 ? const [] : [BillLine(name: 'Bill amount', price: _baseSubtotal, qty: 1)]);
+  List<BillLine> get _itemsForSubmit => [..._baseLines, ..._extras];
+
+  _BillSummary get _summary => _BillSummary(subtotal: _subtotal, taxBreakdown: _taxBreakdown, taxAmount: _taxAmount, total: _total, lines: _baseLines, extras: List.unmodifiable(_extras), discount: _discount);
+
+  /// Add an extra charge, or change / remove the one at [index].
+  Future<void> _editExtra([int? index]) async {
+    final currency = ref.read(sessionProvider).value?.merchant?.currency ?? '₹';
+    final current = index == null ? null : _extras[index];
+    final result = await showAppSheet<_ExtraEdit>(context, child: _ExtraSheet(currency: currency, current: current));
+    if (result == null || !mounted) return;
+    setState(() {
+      if (result.remove) {
+        if (index != null) _extras.removeAt(index);
+      } else if (index == null) {
+        _extras.add(result.line!);
+      } else {
+        _extras[index] = result.line!;
+      }
+    });
+    _refreshPreview();
+  }
 
   // ── Bills on hold ────────────────────────────────────────────────────────
   // Bumped whenever the bill is replaced from outside the inputs (resume, hold), so the
@@ -132,6 +163,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
         itemsMode: _mode == _BillMode.items,
         amountText: _amountText,
         lines: List.of(_lines),
+        extras: List.of(_extras),
         customer: _customer,
         saleFields: {for (final e in _saleFieldValues.entries) if (e.value.trim().isNotEmpty) e.key: e.value.trim()},
         discount: _discount,
@@ -167,6 +199,9 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
       _lines
         ..clear()
         ..addAll(picked.lines);
+      _extras
+        ..clear()
+        ..addAll(picked.extras);
       _customer = picked.customer;
       _saleFieldValues
         ..clear()
@@ -441,6 +476,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
         _showSaleFieldErrors = false;
         _paymentPick = null; // every new sale starts on the default again
         _discountPick = 0;
+        _extras.clear();
         _billEpoch++;
       });
 
@@ -573,6 +609,7 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
                   payment: _payment,
                   onPayment: (k) => setState(() => _paymentPick = k),
                   onDiscount: _discountEnabled && _gross >= 2 ? _editDiscount : null,
+                  onExtra: _editExtra,
                 ),
               _Stage.done => _DoneStage(
                   currency: currency,
@@ -597,7 +634,11 @@ class _NewSaleScreenState extends ConsumerState<NewSaleScreen> {
 
 /// Immutable snapshot of the bill for the confirm and result screens.
 class _BillSummary {
-  const _BillSummary({required this.subtotal, required this.taxBreakdown, required this.taxAmount, required this.total, required this.lines, this.discount = 0});
+  const _BillSummary({required this.subtotal, required this.taxBreakdown, required this.taxAmount, required this.total, required this.lines, this.extras = const [], this.discount = 0});
+
+  /// Extra charges added on the confirm step; already inside [subtotal] and [total].
+  final List<BillLine> extras;
+  double get extrasTotal => extras.fold(0.0, (s, l) => s + l.total);
 
   /// Discount given at the counter; [total] is already after it.
   final double discount;
@@ -611,6 +652,9 @@ class _BillSummary {
   final double total;
   final List<BillLine> lines;
   bool get hasTax => taxBreakdown.isNotEmpty && lines.isNotEmpty;
+
+  /// Something to list above the total (items, or a typed amount with extras).
+  bool get hasLines => lines.isNotEmpty || extras.isNotEmpty;
 }
 
 // ── Bill stage ───────────────────────────────────────────────────────────────
@@ -1162,6 +1206,7 @@ class _BillFooter extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (s.extras.isNotEmpty) _kv(Fmt.plural(s.extras.length, 'extra'), '+ ${Fmt.money(s.extrasTotal, currency: currency)}', t),
           if (s.hasTax) ...[
             _kv('Subtotal', Fmt.money(s.subtotal, currency: currency), t),
             for (final e in s.taxBreakdown) _kv('${e.$1.name} (${e.$1.percentLabel})', Fmt.money(e.$2, currency: currency), t),
@@ -1312,10 +1357,13 @@ class _BigChoice extends StatelessWidget {
 
 /// Itemised receipt block shared by confirm and result.
 class _ReceiptCard extends StatelessWidget {
-  const _ReceiptCard({required this.summary, required this.currency, this.onDiscount});
+  const _ReceiptCard({required this.summary, required this.currency, this.onDiscount, this.onExtra});
 
   /// Set on the confirm step, where a discount can be added or changed.
   final VoidCallback? onDiscount;
+
+  /// Set on the confirm step: add an extra charge (no index), or change / remove the one tapped.
+  final void Function([int? index])? onExtra;
   final _BillSummary summary;
   final String currency;
   @override
@@ -1334,7 +1382,24 @@ class _ReceiptCard extends StatelessWidget {
               Text(Fmt.money(l.total, currency: currency), style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
             ]),
           ),
-        if (s.lines.isNotEmpty) const Divider(height: 16),
+        // Extra charges: on the confirm step each one can be tapped to change or remove it.
+        for (var i = 0; i < s.extras.length; i++)
+          InkWell(
+            key: ValueKey('extra-line-$i'),
+            onTap: onExtra == null ? null : () => onExtra!(i),
+            borderRadius: BorderRadius.circular(Radii.sm),
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(children: [
+                const Icon(LucideIcons.plus, size: 13, color: AppColors.slate500),
+                const SizedBox(width: 5),
+                Expanded(child: Text(s.extras[i].name, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                Text(Fmt.money(s.extras[i].total, currency: currency), style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                if (onExtra != null) const Padding(padding: EdgeInsets.only(left: 8), child: Icon(LucideIcons.pencil, size: 13, color: AppColors.slate400)),
+              ]),
+            ),
+          ),
+        if (s.hasLines) const Divider(height: 16),
         if (s.hasTax) ...[
           Row(children: [Text('Subtotal', style: t.bodySmall?.copyWith(color: AppColors.slate500)), const Spacer(), Text(Fmt.money(s.subtotal, currency: currency), style: t.bodySmall)]),
           for (final e in s.taxBreakdown) ...[
@@ -1354,8 +1419,25 @@ class _ReceiptCard extends StatelessWidget {
           const SizedBox(height: 6),
         ],
         Row(children: [Text(s.hasDiscount ? 'To pay' : 'Total', style: t.titleMedium), const Spacer(), Text(Fmt.money(s.total, currency: currency), style: t.titleLarge)]),
-        if (onDiscount != null) ...[
+        if (onExtra != null) ...[
           const Divider(height: 20, color: AppColors.hairline),
+          InkWell(
+            key: const ValueKey('extra-row'),
+            onTap: () => onExtra!(),
+            borderRadius: BorderRadius.circular(Radii.sm),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(children: [
+                const Icon(LucideIcons.circlePlus, size: 17, color: AppColors.blueDeep),
+                const SizedBox(width: 8),
+                Expanded(child: Text(s.extras.isEmpty ? 'Add an extra charge' : 'Add another extra', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700, color: AppColors.blueDeep))),
+                Text('Add', style: t.bodySmall?.copyWith(fontWeight: FontWeight.w700, color: AppColors.blueDeep)),
+              ]),
+            ),
+          ),
+        ],
+        if (onDiscount != null) ...[
+          Divider(height: onExtra != null ? 12 : 20, color: AppColors.hairline),
           InkWell(
             key: const ValueKey('discount-row'),
             onTap: onDiscount,
@@ -1705,10 +1787,14 @@ class _ConfirmStage extends ConsumerWidget {
     required this.payment,
     required this.onPayment,
     this.onDiscount,
+    this.onExtra,
   });
 
   /// Opens the discount sheet; null when the server cannot store a discount.
   final VoidCallback? onDiscount;
+
+  /// Adds an extra charge to the bill, or opens the one at the given index.
+  final void Function([int? index])? onExtra;
   final List<PaymentOption> paymentOptions;
   final String? payment;
   final ValueChanged<String> onPayment;
@@ -1749,7 +1835,7 @@ class _ConfirmStage extends ConsumerWidget {
               SaleFieldsForm(fields: saleFields, values: saleFieldValues, onChanged: onSaleField, showErrors: showSaleFieldErrors, suggestions: ref.watch(merchantCustomerSaleFieldsProvider(customer.id)).value?.values ?? const {}, sets: ref.watch(merchantCustomerSaleFieldsProvider(customer.id)).value?.sets ?? const []),
             ],
             const SizedBox(height: Space.lg),
-            _ReceiptCard(summary: summary, currency: currency, onDiscount: onDiscount),
+            _ReceiptCard(summary: summary, currency: currency, onDiscount: onDiscount, onExtra: onExtra),
             // How the customer is paying: Cash unless the cashier picks another. Chosen here,
             // on the review step, so the bill screen stays about the items.
             if (paymentOptions.isNotEmpty) ...[
@@ -1898,7 +1984,7 @@ class _DoneStage extends StatelessWidget {
                 ]),
               ),
             ],
-            if (summary.lines.isNotEmpty) ...[const SizedBox(height: Space.md), _ReceiptCard(summary: summary, currency: currency)],
+            if (summary.hasLines) ...[const SizedBox(height: Space.md), _ReceiptCard(summary: summary, currency: currency)],
           ]),
         ),
       ),
@@ -2008,6 +2094,95 @@ class _DiscountSheetState extends State<_DiscountSheet> {
         Padding(
           padding: const EdgeInsets.only(top: Space.sm),
           child: TextButton(key: const ValueKey('discount-remove'), onPressed: () => closeAppSheet(context, 0.0), child: const Text('Remove discount')),
+        ),
+    ]);
+  }
+}
+
+/// What the extra-charge sheet hands back: the line to keep, or a request to remove it.
+class _ExtraEdit {
+  const _ExtraEdit.save(BillLine this.line) : remove = false;
+  const _ExtraEdit.remove()
+      : line = null,
+        remove = true;
+  final BillLine? line;
+  final bool remove;
+}
+
+/// An extra charge on this bill: what it is for and how much.
+class _ExtraSheet extends StatefulWidget {
+  const _ExtraSheet({required this.currency, this.current});
+  final String currency;
+
+  /// The extra being changed; null when adding one.
+  final BillLine? current;
+  @override
+  State<_ExtraSheet> createState() => _ExtraSheetState();
+}
+
+class _ExtraSheetState extends State<_ExtraSheet> {
+  static String _plain(double v) => v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(2);
+
+  late final _title = TextEditingController(text: widget.current?.name ?? '');
+  late final _charge = TextEditingController(text: widget.current == null ? '' : _plain(widget.current!.price));
+  final _chargeFocus = FocusNode();
+
+  double get _amount => double.tryParse(_charge.text) ?? 0;
+  bool get _ok => _title.text.trim().isNotEmpty && _amount > 0;
+
+  void _save() {
+    if (_ok) closeAppSheet(context, _ExtraEdit.save(BillLine(name: _title.text.trim(), price: double.parse(_amount.toStringAsFixed(2)), qty: 1)));
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _charge.dispose();
+    _chargeFocus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final editing = widget.current != null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(padding: const EdgeInsets.only(top: Space.sm, bottom: 2), child: Text(editing ? 'Extra charge' : 'Add an extra charge', style: t.headlineSmall)),
+      Text('Anything on top of the bill: it is added to the total and shown as its own line.', style: t.bodySmall?.copyWith(color: AppColors.slate500)),
+      const SizedBox(height: Space.lg),
+      TextField(
+        key: const ValueKey('extra-title'),
+        controller: _title,
+        autofocus: !editing,
+        maxLength: 60,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.next,
+        decoration: const InputDecoration(labelText: 'Title', hintText: 'Engine wash, polish, pickup', floatingLabelBehavior: FloatingLabelBehavior.always, counterText: ''),
+        onChanged: (_) => setState(() {}),
+        onSubmitted: (_) => _chargeFocus.requestFocus(),
+      ),
+      const SizedBox(height: Space.md),
+      TextField(
+        key: const ValueKey('extra-charge'),
+        controller: _charge,
+        focusNode: _chargeFocus,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d{0,7}(\.\d{0,2})?$'))],
+        decoration: InputDecoration(labelText: 'Charge', prefixText: '${widget.currency} ', floatingLabelBehavior: FloatingLabelBehavior.always),
+        onChanged: (_) => setState(() {}),
+        onSubmitted: (_) => _save(),
+      ),
+      const SizedBox(height: Space.xl),
+      GradientButton(label: editing ? 'Save' : (_ok ? 'Add ${Fmt.money(_amount, currency: widget.currency)} to the bill' : 'Add to the bill'), onPressed: _ok ? _save : null),
+      if (editing)
+        Padding(
+          padding: const EdgeInsets.only(top: Space.sm),
+          child: TextButton(
+            key: const ValueKey('extra-remove'),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            onPressed: () => closeAppSheet(context, const _ExtraEdit.remove()),
+            child: const Text('Remove this extra'),
+          ),
         ),
     ]);
   }

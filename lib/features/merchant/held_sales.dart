@@ -24,6 +24,7 @@ class HeldSale {
     required this.itemsMode,
     this.amountText = '',
     this.lines = const [],
+    this.extras = const [],
     this.customer,
     this.saleFields = const {},
     this.discount = 0,
@@ -39,6 +40,9 @@ class HeldSale {
   final bool itemsMode;
   final String amountText;
   final List<BillLine> lines;
+
+  /// Extra charges added on the confirm step (a title and an amount each).
+  final List<BillLine> extras;
   final PosCustomer? customer;
   final Map<String, String> saleFields;
   final double discount;
@@ -49,7 +53,7 @@ class HeldSale {
   final String? idempotencyKey;
 
   /// Bill before tax and discount (tax depends on the shop's current rate, so it is not stored).
-  double get subtotal => itemsMode ? lines.fold(0.0, (s, l) => s + l.total) : (double.tryParse(amountText) ?? 0);
+  double get subtotal => (itemsMode ? lines.fold(0.0, (s, l) => s + l.total) : (double.tryParse(amountText) ?? 0)) + extras.fold(0.0, (s, l) => s + l.total);
   int get itemCount => lines.fold(0, (n, l) => n + l.qty);
 
   /// What tells two held bills apart at a glance: the customer, else the vehicle, else the items.
@@ -73,6 +77,7 @@ class HeldSale {
         'items_mode': itemsMode,
         'amount_text': amountText,
         'lines': lines.map((l) => l.toJson()).toList(),
+        if (extras.isNotEmpty) 'extras': extras.map((l) => l.toJson()).toList(),
         if (customer != null) 'customer': customer!.toJson(),
         'sale_fields': saleFields,
         'discount': discount,
@@ -87,6 +92,7 @@ class HeldSale {
         itemsMode: toBool(j['items_mode']),
         amountText: toStr(j['amount_text']) ?? '',
         lines: listOfMaps(j['lines']).map(BillLine.fromJson).where((l) => l.name.isNotEmpty).toList(),
+        extras: listOfMaps(j['extras']).map(BillLine.fromJson).where((l) => l.name.isNotEmpty).toList(),
         customer: j['customer'] is Map ? PosCustomer.fromJson(mapOf(j['customer'])) : null,
         saleFields: {for (final e in mapOf(j['sale_fields']).entries) e.key: e.value?.toString() ?? ''},
         discount: toDouble(j['discount']) ?? 0,

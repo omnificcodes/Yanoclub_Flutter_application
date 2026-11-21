@@ -93,7 +93,7 @@ class _Repo extends MerchantRepository {
     String? paymentMethod,
     double? discountAmount,
   }) async {
-    sales.add({'customer': customerId, 'amount': amount, 'discount': discountAmount, 'subtotal': subtotal, 'extra': extraFields, 'items': items.map((l) => l.name).toList()});
+    sales.add({'customer': customerId, 'amount': amount, 'discount': discountAmount, 'subtotal': subtotal, 'extra': extraFields, 'items': items.map((l) => l.name).toList(), 'prices': items.map((l) => l.total).toList()});
     return SaleResult(purchaseId: 77, pointsEarned: (amount / 20).round(), duplicate: false, message: 'Sale recorded.', amount: amount);
   }
 }
@@ -428,6 +428,136 @@ void main() {
     });
   });
 
+  group('extra charges', () {
+    Future<void> addExtra(WidgetTester tester, String title, String charge) async {
+      await tester.tap(find.byKey(const ValueKey('extra-row')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('extra-title')), title);
+      await tester.enterText(find.byKey(const ValueKey('extra-charge')), charge);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('to the bill'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('several extras are added to the bill, can be changed or removed, and are sent as their own lines', (tester) async {
+      _phone(tester);
+      final repo = _Repo();
+      await _open(tester, repo);
+      await tester.tap(find.text('HATCHBACKS').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review sale'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Add an extra charge'), findsOneWidget);
+      // Nothing can be added without both a title and a charge.
+      await tester.tap(find.byKey(const ValueKey('extra-row')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('extra-title')), 'Engine wash');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add to the bill'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('extra-title')), findsOneWidget, reason: 'still open: no charge yet');
+      await tester.enterText(find.byKey(const ValueKey('extra-charge')), '150');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add ₹150 to the bill'));
+      await tester.pumpAndSettle();
+
+      await addExtra(tester, 'Polish', '80.50');
+      await addExtra(tester, 'Pickup', '40');
+      expect(find.text('Add another extra'), findsOneWidget);
+      expect(find.text('₹570.50'), findsOneWidget, reason: '300 + 150 + 80.50 + 40');
+      expect(repo.previews.last, 570.5, reason: 'extras earn points like the rest of the bill');
+
+      // Change one, remove another.
+      await tester.tap(find.byKey(const ValueKey('extra-line-1')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('extra-charge')), '100');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('extra-line-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('extra-remove')));
+      await tester.pumpAndSettle();
+      expect(find.text('Pickup'), findsNothing);
+      expect(find.text('₹550'), findsOneWidget);
+
+      await tester.tap(find.text('Confirm & add points'));
+      await tester.pumpAndSettle();
+      final sale = repo.sales.single;
+      expect([sale['amount'], sale['subtotal'], sale['items'], sale['prices']], [550.0, 550.0, ['HATCHBACKS', 'Engine wash', 'Polish'], [300.0, 150.0, 100.0]]);
+      // The receipt after the sale lists them too.
+      expect(find.text('Engine wash'), findsOneWidget);
+      expect(find.byKey(const ValueKey('extra-row')), findsNothing);
+
+      // The next sale starts without them.
+      await tester.tap(find.text('New sale'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('HATCHBACKS').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next: customer'));
+      await tester.pumpAndSettle();
+      await _close(tester);
+    });
+
+    testWidgets('a typed amount with an extra becomes two lines that add up; a discount still comes off the whole bill', (tester) async {
+      _phone(tester);
+      final repo = _Repo();
+      await _open(tester, repo);
+      await tester.tap(find.text('Enter amount'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '500');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review sale'));
+      await tester.pumpAndSettle();
+      await addExtra(tester, 'Air freshener', '50');
+      expect(find.text('Bill amount'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('discount-row')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('discount-pays')), '500');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Give ₹50 discount'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm & add points'));
+      await tester.pumpAndSettle();
+      final sale = repo.sales.single;
+      expect([sale['amount'], sale['discount'], sale['subtotal'], sale['items'], sale['prices']], [500.0, 50.0, 550.0, ['Bill amount', 'Air freshener'], [500.0, 50.0]]);
+      await _close(tester);
+    });
+
+    testWidgets('a bill put on hold keeps its extras', (tester) async {
+      _phone(tester);
+      final repo = _Repo();
+      final container = await _open(tester, repo);
+      await tester.tap(find.text('SUV').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review sale'));
+      await tester.pumpAndSettle();
+      await addExtra(tester, 'Engine wash', '150');
+      await tester.tap(find.byKey(const ValueKey('hold-bill')));
+      await tester.pumpAndSettle();
+
+      final held = container.read(heldSalesProvider).single;
+      expect([held.extras.single.name, held.subtotal], ['Engine wash', 700]);
+      expect(HeldSale.fromJson(jsonDecode(jsonEncode(held.toJson())) as Map<String, dynamic>).extras.single.price, 150);
+
+      await tester.tap(find.byKey(const ValueKey('held-bills')));
+      await tester.pumpAndSettle();
+      expect(find.text('₹700'), findsWidgets);
+      await tester.tap(find.byKey(ValueKey('held-${held.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 extra'), findsOneWidget, reason: 'the bill screen says the total includes an extra');
+      await tester.tap(find.text('Review sale'));
+      await tester.pumpAndSettle();
+      expect(find.text('Engine wash'), findsOneWidget);
+      await tester.tap(find.text('Confirm & add points'));
+      await tester.pumpAndSettle();
+      expect([repo.sales.single['amount'], repo.sales.single['items']], [700.0, ['SUV', 'Engine wash']]);
+      await _close(tester);
+    });
+  });
+
   group('bills on hold', () {
     testWidgets('hold a bill, serve the next customer, then pick the first one back up exactly as it was', (tester) async {
       _phone(tester);
@@ -479,7 +609,7 @@ void main() {
       await tester.tap(find.text('Confirm & add points'));
       await tester.pumpAndSettle();
 
-      expect(repo.sales.single, {'customer': 9, 'amount': 500.0, 'discount': 50.0, 'subtotal': 550.0, 'extra': {'vehicle_number': 'KL 07 AB 1234'}, 'items': ['SUV']});
+      expect(repo.sales.single, {'customer': 9, 'amount': 500.0, 'discount': 50.0, 'subtotal': 550.0, 'extra': {'vehicle_number': 'KL 07 AB 1234'}, 'items': ['SUV'], 'prices': [550.0]});
       expect(container.read(heldSalesProvider), hasLength(1), reason: 'the other bill is still waiting');
       await _close(tester);
     });
