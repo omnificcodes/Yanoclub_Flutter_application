@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../core/network/api_client.dart';
 import '../../core/utils/format.dart';
 import '../models/activity.dart';
+import '../models/credits.dart';
 import '../models/loyalty.dart';
 import '../models/payment.dart';
 import '../models/shop.dart';
@@ -743,6 +744,13 @@ class MerchantRepository {
     });
     return ActivityPage.fromJson(r);
   }
+
+  /// SMS, email and WhatsApp credits: the balance, prices and past purchases.
+  Future<MessageCredits> credits() async => MessageCredits.fromJson(mapOf((await _api.get('/mobile/merchant/credits', query: {'key': key}))['data']));
+
+  /// Start a purchase (owner only). The amount is worked out by the server; pay on the page it returns.
+  Future<CreditCheckout> creditCheckout({int sms = 0, int email = 0, int whatsapp = 0}) async => CreditCheckout.fromJson(
+      mapOf((await _api.post('/mobile/merchant/credits/checkout', data: {'key': key, 'sms': sms, 'email': email, 'whatsapp': whatsapp}))['data']));
 
   Future<List<Map<String, dynamic>>> staff() async => listOfMaps((await _api.get('/get-staff', query: {'key': key}))['data']);
 

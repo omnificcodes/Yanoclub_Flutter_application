@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../shared/models/credits.dart';
 import '../../shared/models/loyalty.dart';
 import '../../shared/models/shop_order.dart';
 import '../../shared/repositories/merchant_repository.dart';
@@ -30,6 +31,9 @@ final merchantCustomerSaleFieldsProvider = FutureProvider.family<SaleFieldMemory
   }
 });
 final merchantCustomerSummaryProvider = FutureProvider.family<CustomerSummary, int>((ref, customerId) => merchantRepo(ref).customerSummary(customerId));
+
+/// The shop's SMS, email and WhatsApp credits (Shop > Message credits).
+final merchantCreditsProvider = FutureProvider.autoDispose<MessageCredits>((ref) => merchantRepo(ref).credits());
 
 /// How the shop takes online orders (the Orders tab's settings screen).
 final merchantOrderSettingsProvider = FutureProvider.autoDispose<OrderSettings>((ref) => merchantRepo(ref).orderSettings());

@@ -14,6 +14,7 @@ import '../features/discovery/directory_listing_screen.dart';
 import '../features/discovery/discovery_screens.dart';
 import '../features/discovery/shop_detail_screen.dart';
 import '../features/merchant/activity_log_screen.dart';
+import '../features/merchant/credits_screen.dart';
 import '../features/merchant/merchant_screens.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/shell/customer_shell.dart';
@@ -100,6 +101,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/merchant/settings/profile', pageBuilder: (c, s) => appPage(s, const ProfileSettingsScreen())),
       GoRoute(path: '/merchant/settings/system', pageBuilder: (c, s) => appPage(s, const SystemSettingsScreen())),
       GoRoute(path: '/merchant/activity', pageBuilder: (c, s) => appPage(s, const ActivityLogScreen())),
+      GoRoute(path: '/merchant/credits', pageBuilder: (c, s) => appPage(s, const CreditsScreen())),
       GoRoute(path: '/merchant/rewards/new-voucher', pageBuilder: (c, s) => appPage(s, CreateVoucherScreen(scratch: s.uri.queryParameters['type'] == 'scratch'))),
     ],
   );

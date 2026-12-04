@@ -158,6 +158,13 @@ class MerchantShopScreen extends ConsumerWidget {
                         onTap: () => context.push('/merchant/products'),
                       ),
                       ListTile(
+                        leading: const Icon(LucideIcons.coins, size: 20),
+                        title: const Text('Message credits', style: TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: const Text('Your SMS, email and WhatsApp balance, and buying more', style: TextStyle(color: AppColors.slate500, fontSize: 12)),
+                        trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400),
+                        onTap: () => context.push('/merchant/credits'),
+                      ),
+                      ListTile(
                         leading: const Icon(LucideIcons.history, size: 20),
                         title: const Text('Activity log', style: TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: const Text('Every sale, edit, setting change and sign-in: who, when, from where', style: TextStyle(color: AppColors.slate500, fontSize: 12)),
@@ -185,7 +192,8 @@ class MerchantShopScreen extends ConsumerWidget {
             const SectionHeader(title: 'Account', padding: EdgeInsets.only(top: Space.xxl, bottom: Space.md)),
             SurfaceCard(
               padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(children: [
+              // Its own Material, so the rows' tap effect is painted on the card.
+              child: Material(type: MaterialType.transparency, child: Column(children: [
                 ListTile(leading: const Icon(LucideIcons.compass, size: 20), title: const Text('Browse as a customer', style: TextStyle(fontWeight: FontWeight.w600)), trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400), onTap: () => context.go('/')),
                 ListTile(leading: const Icon(LucideIcons.circleHelp, size: 20), title: const Text('Help & support', style: TextStyle(fontWeight: FontWeight.w600)), trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.slate400), onTap: () => launchUrl(Uri.parse(AppConfig.supportUrl), mode: LaunchMode.externalApplication)),
                 ListTile(
@@ -198,7 +206,7 @@ class MerchantShopScreen extends ConsumerWidget {
                     if (context.mounted) context.go('/');
                   },
                 ),
-              ]),
+              ])),
             ),
           ],
         ),
